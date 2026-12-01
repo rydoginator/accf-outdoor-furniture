@@ -1,0 +1,34 @@
+# Original game files and private diagnostics
+/main.dol
+/rels/
+/gamestates/
+/videos/
+/screenshots/
+
+# Generated files
+/dist/
+/dist-baseline/
+/dist-baseline.zip
+/src/payload.bin
+/src/payload.lz
+/src/hooks.bin
+*.o
+*.pyc
+__pycache__/
+.venv/
+
+# QC portal data
+node_modules/
+*.sqlite
+*.sqlite3
+*.db
+/qc/uploads/
+/qc/data/
+.env
+.env.local
+
+# Editors and operating systems
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
