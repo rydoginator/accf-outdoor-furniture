@@ -1,0 +1,728 @@
+/* Outdoor native actors retain fManager ownership. The existing outdoor
+ * adapter owns field transactions and collision while this bridge owns the
+ * native actor's model, animation controllers, positional sounds and effects. */
+#include "native_instances.h"
+#include "native_behaviors.h"
+#include "memory_policy.h"
+#define BWORD(p,n) (*(unsigned *)((unsigned)(p)+(n)))
+#define BHALF(p,n) (*(unsigned short *)((unsigned)(p)+(n)))
+#define BBYTE(p,n) (*(unsigned char *)((unsigned)(p)+(n)))
+#define BCALL(a,t) ((t)(a))
+#define BRIDGE_CODE 0x80800240u
+#define BRIDGE_TRAMPOLINES 0x8080d000u
+typedef struct {
+    NativeRegistry registry;
+    unsigned manager,manager_id,actor_text,manager_text,installed,ticks,failure;
+    NativeInstance *creating;
+    unsigned record_bank,patch_commit,schedule_tick,scheduled,streaming,suppress_create,creating_manager;
+    unsigned audio_files,audio_load_tick,audio_retry_tick,audio_failure;
+    unsigned transfers,suppress_transfer_leaf;
+    unsigned native_items,native_item_heap,native_item_land,placement_plans;
+} NativeBridge;
+#define BRIDGE ((NativeBridge *)0x80808000u)
+_Static_assert(sizeof(NativeBridge)<0x100,"bridge header bounds");
+typedef unsigned (*BridgeCall)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+static unsigned bridge_scene(void) { return BCALL(0x80162548,unsigned (*)(void))()&255; }
+static int bridge_outdoors(void) { unsigned scene=bridge_scene();return scene==0||scene==0x38; }
+static unsigned bridge_export(unsigned index) { return BRIDGE_CODE+BWORD(BRIDGE_CODE,24+index*4); }
+static unsigned bridge_original(unsigned index,unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    return BCALL(BRIDGE_TRAMPOLINES+index*8,BridgeCall)(a,b,c,d,e,f);
+}
+static void bridge_flush(unsigned address) {
+    __asm__ volatile("dcbst 0,%0; sync; icbi 0,%0; sync; isync"::"r"(address):"memory");
+}
+static unsigned bridge_rel(unsigned id,unsigned size) {
+    for(unsigned p=BWORD(0x800030c8,0),i=0;p>=0x80004000&&p<0x81800000&&i<256;p=BWORD(p,4),++i) {
+        if(BWORD(p,0)!=id) continue;
+        unsigned sections=BWORD(p,0x10);
+        if(BWORD(sections,12)==size) return BWORD(sections,8)&~3u;
+    }
+    return 0;
+}
+static NativeInstance *bridge_actor(unsigned actor) {
+    if(BRIDGE->creating&&(!BRIDGE->creating->actor||BRIDGE->creating->actor==actor)) {
+        BRIDGE->creating->actor=actor;return BRIDGE->creating;
+    }
+    for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)
+        if(p->actor==actor&&actor) return p;
+    return 0;
+}
+unsigned native_bridge_visible_entry(unsigned);
+unsigned native_bridge_entry_priority(unsigned);
+unsigned native_bridge_transfer_cell_free(unsigned,unsigned);
+unsigned native_bridge_transfer_busy(unsigned,unsigned);
+unsigned native_bridge_rotation_get(unsigned,unsigned,unsigned);
+static void bridge_rotation_commit(unsigned,unsigned,unsigned);
+static void bridge_rotation_remove(unsigned,unsigned,unsigned);
+static void bridge_rotation_tick(void);
+static void bridge_rotation_move(unsigned,unsigned,unsigned,unsigned,unsigned);
+static void bridge_transfer_tick(void);
+static void bridge_transfer_clear(void);
+static int bridge_transfer_pin(NativeInstance *);
+static int bridge_transfer_item_pin(unsigned);
+static void bridge_transfer_pose(NativeInstance *);
+static int bridge_audio_prepare(unsigned);
+static void bridge_audio_trim(void);
+static void bridge_audio_release(void);
+static unsigned bridge_audio_profile(unsigned,const unsigned char *,unsigned);
+static unsigned bridge_live(unsigned id) {
+    return id?BCALL(0x802ad070,unsigned (*)(unsigned))(id):0;
+}
+unsigned bridge_scene_check(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    return bridge_outdoors()?1:bridge_original(0,a,b,c,d,e,f);
+}
+#define OUTDOOR_SKIP(name,index) \
+unsigned name(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) { \
+    if((BRIDGE->creating_manager&&bridge_outdoors()) || a==BRIDGE->manager || bridge_actor(a)) return 0; return bridge_original(index,a,b,c,d,e,f); }
+OUTDOOR_SKIP(bridge_children,1)
+unsigned native_bridge_tick(void);
+unsigned bridge_check_ftr(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    if(bridge_outdoors() || a==BRIDGE->manager) {native_bridge_tick();return 0;}
+    return bridge_original(2,a,b,c,d,e,f);
+}
+OUTDOOR_SKIP(bridge_check_talk,3)
+unsigned bridge_tv_create(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    if((BRIDGE->creating_manager&&bridge_outdoors()) || a==BRIDGE->manager+0x13c) { BBYTE(a,0)=0;return 1; }
+    return bridge_original(4,a,b,c,d,e,f);
+}
+unsigned bridge_init_pos(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    NativeInstance *p=bridge_actor(a);
+    if(!p) return bridge_original(5,a,b,c,d,e,f);
+    union {unsigned u;float f;} one;one.u=0x3f800000;
+    float *scale=(float *)(a+0x370);
+    scale[0]=scale[1]=scale[2]=one.f;*(float *)(a+0x3b0)=one.f;
+    BHALF(a,0x7e)=p->rotation<<14;
+    /* Match native adjustPos and setMtx's local 2x1 translation. */
+    volatile union {unsigned u;float f;} half;half.u=0x41800000;
+    float *position=(float *)(a+0x64);
+    if(p->width==2)position[0]+=half.f;
+    if(p->depth==2)position[2]+=half.f;
+    if(p->width!=p->depth) {
+        if(p->rotation==0)position[0]-=half.f;
+        else if(p->rotation==1)position[2]+=half.f;
+        else if(p->rotation==2)position[0]+=half.f;
+        else position[2]-=half.f;
+    }
+    BWORD(a,0x3b4)|=0x1000;
+    /* Native demo nodes have a profile namespace and 16-bit instance ID.
+     * Town coordinates need seven bits each; indoor masked units alias acres. */
+    BCALL(0x80081a68,void (*)(unsigned,unsigned))(a,(p->z<<7)|p->x|(p->layer<<14));
+    BCALL(BRIDGE->actor_text+0x4ad8,void (*)(unsigned,int))(a,1);
+    BCALL(BRIDGE->actor_text+0x2098,int (*)(unsigned,int))(a,1);
+    return 0;
+}
+unsigned bridge_init_switch(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    NativeInstance *p=bridge_actor(a);
+    if(!p) return bridge_original(6,a,b,c,d,e,f);
+    unsigned func=BBYTE(BWORD(a,0x3a0),0x171);
+    if(func>=0x16&&func<=0x1a)p->switch_state=1; /* native chest starts closed */
+    BBYTE(a,0x408)=BBYTE(a,0x409)=p->switch_state&1;
+    return 0;
+}
+OUTDOOR_SKIP(bridge_save_switch,7)
+OUTDOOR_SKIP(bridge_put_units,8)
+OUTDOOR_SKIP(bridge_remove_units,9)
+OUTDOOR_SKIP(bridge_add_bg,10)
+OUTDOOR_SKIP(bridge_calc_bg,11)
+OUTDOOR_SKIP(bridge_remove_bg,12)
+unsigned bridge_delete(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    NativeInstance *p=bridge_actor(a);
+    unsigned result=bridge_original(13,a,b,c,d,e,f);
+    if(p&&result==1) native_retired(&BRIDGE->registry,p,p->generation);
+    return result;
+}
+unsigned bridge_capacity(unsigned scene,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
+    if((scene==0||scene==0x38)&&BRIDGE->installed) return 64;
+    return BCALL(0x801627f4,BridgeCall)(scene,b,c,d,e,f);
+}
+static int bridge_patch(unsigned address,unsigned index,unsigned expected) {
+    unsigned replacement=0x48000000u|((bridge_export(index)-address)&0x03fffffcu);
+    if(BWORD(address,0)==replacement) return 1;
+    if(BWORD(address,0)!=expected) return 0;
+    if(!BRIDGE->patch_commit) return 1;
+    unsigned t=BRIDGE_TRAMPOLINES+index*8;
+    BWORD(t,0)=expected;
+    BWORD(t,4)=0x48000000u|((address+4-(t+4))&0x03fffffcu);
+    bridge_flush(t);bridge_flush(t+4);
+    BWORD(address,0)=replacement;bridge_flush(address);
+    return 1;
+}
+/* Patch a REL import call while retaining its link semantics. The narrow
+ * callee adapter falls back to the original native function for indoor actors. */
+static int bridge_call_patch(unsigned address,unsigned index,unsigned target) {
+    unsigned expected=0x48000001u|((target-address)&0x03fffffcu);
+    unsigned replacement=0x48000001u|((bridge_export(index)-address)&0x03fffffcu);
+    if(BWORD(address,0)==replacement)return 1;
+    if(BWORD(address,0)!=expected)return 0;
+    if(BRIDGE->patch_commit){BWORD(address,0)=replacement;bridge_flush(address);}
+    return 1;
+}
+static void bridge_capacity_calls(unsigned base,unsigned start,unsigned end) {
+    for(unsigned off=start;off<end;off+=4) {
+        unsigned address=base+off,word=BWORD(address,0);
+        if((word&0xfc000003u)!=0x48000001u) continue;
+        int delta=(int)(word<<6)>>6;
+        if(address+(delta&~3u)!=0x801627f4) continue;
+        BWORD(address,0)=0x48000001u|((bridge_export(14)-address)&0x03fffffcu);
+        bridge_flush(address);
+    }
+}
+static int bridge_install(void) {
+    /* Resolve the loaded RELs first, then validate every patch before writing. */
+    unsigned actor=bridge_rel(15,0x91cc),manager=bridge_rel(115,0x5694),specialized=bridge_rel(16,0x19588);
+    if(!actor||!manager||!specialized) return 0;
+    BRIDGE->actor_text=actor;BRIDGE->manager_text=manager;
+    for(unsigned module=BWORD(0x800030c8,0),n=0;module && n<256;module=BWORD(module,4),++n)
+        if(BWORD(module,0)==115) {
+            BRIDGE->record_bank=(BWORD(BWORD(module,0x10),48)&~3u)+0x20;break;
+        }
+    for(unsigned phase=0;phase<2;++phase) {
+    BRIDGE->patch_commit=phase;
+    int ok=1;
+    ok&=bridge_patch(manager+0x3c0,0,0x9421fff0);
+    ok&=bridge_patch(manager+0x10a0,1,0x9421ffe0);
+    ok&=bridge_patch(manager+0x770,2,0x9421ffb0);
+    ok&=bridge_patch(manager+0xa20,3,0x9421ff70);
+    ok&=bridge_patch(manager+0x3d30,4,0x9421ffe0);
+    ok&=bridge_patch(actor+0x3ddc,5,0x9421ffd0);
+    ok&=bridge_patch(actor+0x7d4,6,0x9421ffe0);
+    ok&=bridge_patch(actor+0x91c,7,0x9421ffd0);
+    ok&=bridge_patch(actor+0x52e4,8,0x9421ff20);
+    ok&=bridge_patch(actor+0x5598,9,0x9421ff70);
+    ok&=bridge_patch(actor+0x46cc,10,0x9421ffc0);
+    ok&=bridge_patch(actor+0x4798,11,0x9421ffd0);
+    ok&=bridge_patch(actor+0x4870,12,0x9421fff0);
+    ok&=bridge_patch(actor+0x33cc,13,0x9421ffd0);
+    ok&=bridge_patch(actor+0x335c,30,0x9421fff0);
+    ok&=bridge_patch(0x800a9bf0,15,0x9421ffd0);
+    ok&=bridge_patch(0x801067b4,22,0x9421ffe0);
+    ok&=bridge_patch(0x80106678,23,0xa0040000);
+    ok&=bridge_patch(0x80106724,24,0x9421ffe0);
+    ok&=bridge_patch(0x8026ba84,33,0x9421ffb0);
+    ok&=bridge_patch(0x8026bbd4,34,0x9421ffb0);
+    ok&=bridge_patch(0x801cee24,35,0x9421ff50);
+    ok&=bridge_patch(0x800a9a28,37,0x9421ffd0);
+    ok&=bridge_call_patch(specialized+0xd18c,39,0x80073158);
+    ok&=bridge_call_patch(actor+0x2214,44,manager+0x33f8);
+    if(!ok) {BRIDGE->failure=1;return 0;}
+    }
+    bridge_capacity_calls(0,0x800a90fc,0x800a93bc);
+    bridge_capacity_calls(manager,0xfd4,0x10a0);
+    BRIDGE->installed=1;
+    return 1;
+}
+unsigned bridge_bank_get(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+unsigned bridge_bank_release(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+unsigned native_bridge_consider(unsigned item,unsigned x,unsigned z,unsigned rotation,unsigned pos,unsigned extent) {
+    /* Attach one actor to a full-world placement record; repeated draws reuse it. */
+    if(!bridge_outdoors()) return 0;
+    unsigned short plain=item&0xfffc;
+    void *bank=BCALL(0x800c24cc,void *(*)(void))();
+    unsigned char *bitm=BCALL(0x800c27e0,void *(*)(void *,unsigned short *))(bank,&plain);
+    if(!bitm) return 0;
+    unsigned func=bitm[0x171];
+    if(!native_behavior_admitted(func))return 0;
+    if(!BRIDGE->installed&&!bridge_install()) return 0;
+    if(BRIDGE->manager_id && bridge_live(BRIDGE->manager_id)!=BRIDGE->manager) { BRIDGE->manager_id=0;BRIDGE->manager=0;BRIDGE->installed=0;return 1; }
+    if(!BRIDGE->manager_id) {
+        unsigned parent=BCALL(0x80162c08,unsigned (*)(void))();
+        BRIDGE->creating_manager=1;
+        unsigned manager=BCALL(0x802acee8,unsigned (*)(unsigned,unsigned,unsigned,unsigned))(0x47,parent,0,0);
+        BRIDGE->creating_manager=0;
+        if(!manager) {BRIDGE->failure=2;return 0;}
+        BRIDGE->manager=manager;BRIDGE->manager_id=BWORD(manager,0);
+    }
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(p&&p->item!=item) {
+        if(p->actor_id) return 1;
+        p->item=item;p->rotation=rotation;p->switch_state=!(bitm[0x188]&1);p->model_ready=p->requested_until=0;
+    }
+    if(!p) {
+        void *heap=*(void **)0x8074f054;
+        unsigned total=BCALL(0x80440230,unsigned (*)(void *))(heap);
+        unsigned largest=BCALL(0x80440238,unsigned (*)(void *,int))(heap,32);
+        if(!furniture_memory_safe(total,largest,sizeof(*p)+32))return 1;
+        p=BCALL(0x804401a8,void *(*)(void *,unsigned,int))(heap,sizeof(*p),4);
+        if(!p) return 1;
+        BCALL(0x8000443c,void *(*)(void *,int,unsigned))(p,0,sizeof(*p));
+        p->identity=++BRIDGE->registry.next_identity;p->field=1;p->item=item;
+        p->x=x;p->z=z;p->rotation=rotation;p->width=extent>>16;p->depth=extent&0xffff;
+        p->switch_state=!(bitm[0x188]&1);
+        p->next=BRIDGE->registry.instances;BRIDGE->registry.instances=p;
+    }
+    if(p->lifecycle<NATIVE_RESERVED) {
+        SideState *states=(SideState *)LIVE_STATES;
+        for(unsigned i=0;i<128;++i)
+            if(states[i].id==item&&states[i].x==x&&states[i].z==z) {p->switch_state=(states[i].angle>>3)&1;break;}
+    }
+    p->audio_profile=bridge_audio_profile(func,bitm,item);
+    if(!BRIDGE->streaming)p->last_seen=BRIDGE->ticks;
+    if(BRIDGE->suppress_create) {if(p->lifecycle==NATIVE_UNLOADED)p->lifecycle=NATIVE_PENDING;return 1;}
+    if(!BRIDGE->streaming && !p->actor)return 1;
+    if(p->actor_id&&bridge_live(p->actor_id)!=p->actor)
+        native_retired(&BRIDGE->registry,p,p->generation);
+    if(p->actor) return 1; /* Draw adapter supplies the interpolated pose. */
+    if(!p->model_ready || !bridge_audio_prepare(p->audio_profile))return 1;
+    if(bridge_scene()==0 && !p->actor && !(bitm[0x188]&2)) {
+        unsigned player=BCALL(0x800fbc7c,unsigned (*)(unsigned))(4);
+        float *position=(float *)pos;
+        if(player) {
+            float *at=(float *)(player+0x64);
+            unsigned px=((int)at[0])>>5,pz=((int)at[2])>>5;
+            if(px>=x && pz>=z && px-x<p->width && pz-z<p->depth)return 1;
+        }
+        volatile union {unsigned bits;float value;} radius,step,zero;
+        radius.bits=0x41000000;step.bits=0x42000000;zero.bits=0;
+        for(unsigned dz=0;dz<p->depth;++dz)for(unsigned dx=0;dx<p->width;++dx) {
+            float point[3]={position[0],position[1],position[2]};
+            if(dx) point[0]+=step.value;
+            if(dz) point[2]+=step.value;
+            if(!BCALL(BRIDGE->actor_text+0x5980,int (*)(float *,int,float,float,float,float))
+                (point,1,radius.value,radius.value,radius.value,zero.value))return 1;
+        }
+    }
+    if(!native_reserve(&BRIDGE->registry,p)) return 1;
+    if(BBYTE(BRIDGE->manager,0x0a)!=1) return 1;
+    unsigned profile=BCALL(0x800c1ca8,unsigned (*)(unsigned))(func);
+    unsigned short resource_slot=0xffff;
+    unsigned resource=bridge_bank_get(BRIDGE->record_bank,(unsigned)&resource_slot,0,0,0,0);
+    if(!resource) {native_retired(&BRIDGE->registry,p,p->generation);p->failure=4;return 1;}
+    p->resource_slot=resource_slot;
+    p->lifecycle=NATIVE_CREATING;BRIDGE->creating=p;
+    unsigned info=(plain<<16)|((x&31)<<11)|((rotation&3)<<9)|((z&63)<<2);
+    unsigned actor=BCALL(0x8000be34,unsigned (*)(unsigned,unsigned,unsigned,void *,void *))
+        (profile,BRIDGE->manager,info,(void *)pos,0);
+    BRIDGE->creating=0;
+    if(!actor) {bridge_bank_release(BRIDGE->record_bank,(unsigned)&resource_slot,0,0,0,0);native_retired(&BRIDGE->registry,p,p->generation);p->failure=3;return 1;}
+    /* createChild constructs now, but native create() can run on a later frame.
+     * Bind mRecSlot before the deferred getHeap() call. */
+    BHALF(actor,0x3a4)=resource_slot;
+    p->actor=actor;p->actor_id=BWORD(actor,0);return 1;
+}
+/* Private mannequin copies for the shared model-only display cache. */
+unsigned native_bridge_display_file(unsigned heap){
+ if(!BRIDGE->installed||!BRIDGE->manager_id||bridge_live(BRIDGE->manager_id)!=BRIDGE->manager||BBYTE(BRIDGE->manager,0xa)!=1)return 0;
+ unsigned loader=0;
+ for(unsigned m=BWORD(0x800030c8,0),n=0;m>=0x80004000&&m<0x81800000&&n<256;m=BWORD(m,4),++n)
+  if(BWORD(m,0)==115){loader=(BWORD(BWORD(m,0x10),48)&~3u)+0x44;break;}
+ if(!loader)return 0;
+ volatile unsigned name[6];name[0]=0x696e745f;name[1]=0x6d616e6e;name[2]=0x65717569;name[3]=0x6e2e6272;name[4]=0x72657300;name[5]=0;
+ if(!BCALL(BRIDGE->manager_text+0x2ac,unsigned (*)(unsigned,const void*))(loader,(const void*)name))return 0;
+ return BCALL(BRIDGE->manager_text+0x204,unsigned (*)(unsigned,const void*,unsigned))(loader,(const void*)name,heap);
+}
+unsigned native_bridge_tick(void) {
+    /* Finish lifecycle transitions and retry pending placements each frame. */
+    ++BRIDGE->ticks;
+    bridge_rotation_tick();
+    bridge_transfer_tick();
+    unsigned talk_actor=BCALL(0x8018f470,unsigned (*)(void))();
+    BRIDGE->registry.pending=0;
+    for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next) {
+        if(p->actor && p->actor==talk_actor)p->pinned=1;
+        if(!native_recently_visible(p,BRIDGE->ticks))p->model_ready=0;
+        if(!p->actor_id) {
+            unsigned field=BCALL(0x80190c44,unsigned (*)(unsigned))(1);
+            unsigned short *tile=field?BCALL(0x8008c850,unsigned short *(*)(unsigned,int,int,int))(field,p->x,p->z,0):0;
+            if(tile && *tile!=p->item) p->field=0;
+            /* A manager that is still creating can reserve a slot before
+             * there is an actor or heap. Release it if eligibility changes. */
+            if(p->lifecycle==NATIVE_RESERVED&&!p->pinned&&
+               (!p->field||(BRIDGE->scheduled&&!p->wanted)))
+                native_retired(&BRIDGE->registry,p,p->generation);
+            if(p->field && p->lifecycle<NATIVE_RESERVED && native_recently_visible(p,BRIDGE->ticks))++BRIDGE->registry.pending;
+            continue;
+        }
+        unsigned actor=bridge_live(p->actor_id);
+        if(actor!=p->actor) {native_retired(&BRIDGE->registry,p,p->generation);continue;}
+        if(p->lifecycle==NATIVE_CREATING&&(BWORD(actor,0x3b4)&8))
+            {
+            native_publish(&BRIDGE->registry,p,p->generation,actor,p->actor_id);
+            if(p->requested_until && (int)(p->requested_until-BRIDGE->ticks)>0) {
+                if(p->requested_switch) {
+                    unsigned ac=actor+0x158,fn=BWORD(BWORD(ac,0),0x1c);
+                    BCALL(fn,unsigned (*)(unsigned,unsigned,unsigned))(ac,p->requested_switch-1,0xff);
+                }else BWORD(actor,0x3b4)|=0x40;
+            }
+            p->requested_until=p->requested_switch=0;
+        }
+        unsigned field=BCALL(0x80190c44,unsigned (*)(unsigned))(1);
+        unsigned short *tile=field?BCALL(0x8008c850,unsigned short *(*)(unsigned,int,int,int))(field,p->x,p->z,0):0;
+        int removed=!p->field || (tile && *tile!=p->item);
+        if(removed&&!p->pinned)p->field=0;
+        if(!removed && (BWORD(actor,0x3b4)&8)) {
+            SideState *states=(SideState *)LIVE_STATES,*state=0,*empty=0;
+            for(unsigned i=0;i<128;++i) {
+                if(states[i].id==p->item&&states[i].x==p->x&&states[i].z==p->z) {state=states+i;break;}
+                if(!states[i].id&&!empty) empty=states+i;
+            }
+            if(!state&&empty) {state=empty;state->id=p->item;state->x=p->x;state->z=p->z;state->angle=0;state->song=0xfff1;state->index=0;}
+            p->switch_state=BBYTE(actor,0x409)!=0;
+            if(state) state->angle=(state->angle&~11u)|(p->rotation&3)|(p->switch_state?8:0);
+        }
+        if((removed||(!p->wanted&&BRIDGE->scheduled)||!native_recently_visible(p,BRIDGE->ticks))&&!p->pinned&&p->lifecycle!=NATIVE_DELETING) {
+            p->lifecycle=NATIVE_DELETING;BCALL(0x802ac8d8,void (*)(unsigned))(actor);
+        }
+    }
+    NativeInstance **link=&BRIDGE->registry.instances;
+    while(*link) {
+        NativeInstance *p=*link;
+        if(!p->field&&!p->actor_id&&p->lifecycle<NATIVE_RESERVED) {
+            *link=p->next;
+            BCALL(0x80440220,void (*)(void *,void *))(*(void **)0x8074f054,p);
+        }else link=&p->next;
+    }
+    bridge_audio_trim();
+    return BRIDGE->registry.reserved;
+}
+unsigned bridge_request_switch(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+unsigned native_bridge_tap(unsigned x,unsigned z,unsigned query) {
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(!p)return 0;
+    if((p->audio_profile>>24)>=0x16 && (p->audio_profile>>24)<=0x1a)return 0;
+    if(query)return 1;
+    /* Gyroid executeDance waits for an acknowledged OFF switch. Dispatch the
+     * native transition directly instead of leaving its toggle request on
+     * the indoor room-map relay path. */
+    if((p->audio_profile>>24)==0x25){
+        unsigned sw=!(p->actor?BBYTE(p->actor,0x409):p->switch_state);
+        if(p->lifecycle==NATIVE_ACTIVE)return bridge_request_switch(p->actor,sw,0xff,0,0,0);
+        p->requested_switch=sw+1;p->requested_until=BRIDGE->ticks+120;p->wanted=1;return 1;
+    }
+    if(p->lifecycle!=NATIVE_ACTIVE) {p->requested_until=BRIDGE->ticks+120;p->wanted=1;return 1;}
+    BWORD(p->actor,0x3b4)|=0x40;return 1;
+}
+
+
+unsigned bridge_request_switch(unsigned actor,unsigned sw,unsigned param,unsigned arg,unsigned send,unsigned unused) {
+    NativeInstance *p=bridge_actor(actor);
+    if(!p) return bridge_original(15,actor,sw,param,arg,send,unused);
+    unsigned ac=actor+0x158;
+    unsigned fn=BWORD(BWORD(ac,0),0x1c);
+    unsigned result=BCALL(fn,unsigned (*)(unsigned,unsigned,unsigned))(ac,sw,param);
+    /* A cannon actor carries the off-screen projectile animation. Keep its
+     * native owner alive for the entire ON state; executeOn switches it off
+     * at the original animation end, which releases the pin. */
+    if(result && BBYTE(BWORD(actor,0x3a0),0x171)==0x33 && sw<=1)p->pinned=(sw==1);
+    return result;
+}
+unsigned bridge_set_switch(unsigned actor,unsigned sw,unsigned param,unsigned arg,unsigned send,unsigned unused) {
+    if(!bridge_actor(actor))return bridge_original(37,actor,sw,param,arg,send,unused);
+    return bridge_request_switch(actor,sw,param,arg,send,unused);
+}
+unsigned native_bridge_cannon_ground(unsigned x,unsigned z,unsigned actor) {
+    /* Placement eligibility is an indoor wall boundary test in executeOn.
+     * Outdoors rivers/cliffs/acre scenery must not stop an airborne Bullet
+     * Bill. Keep the original animation and its normal completion/reset. */
+    if(bridge_actor(actor))return 1;
+    return BCALL(0x80073158,unsigned (*)(unsigned,unsigned))(x,z);
+}
+unsigned native_bridge_storage(unsigned x,unsigned z,unsigned sw) {
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(!p || (sw!=1&&sw!=3))return 0;
+    unsigned func=p->actor?BBYTE(BWORD(p->actor,0x3a0),0x171):(p->audio_profile>>24);
+    if(func<0x16||func>0x1a)return 0;
+    if(p->lifecycle==NATIVE_ACTIVE)return bridge_request_switch(p->actor,sw,0xff,0,0,0);
+    p->requested_switch=sw+1;p->requested_until=BRIDGE->ticks+180;p->wanted=1;return 1;
+}
+unsigned native_bridge_preflight(void) {return BRIDGE->registry.reserved<64;}
+unsigned native_bridge_shutdown(void) {
+    if(BRIDGE->manager_id && bridge_live(BRIDGE->manager_id)==BRIDGE->manager) {
+        BCALL(0x802ac8d8,void (*)(unsigned))(BRIDGE->manager);
+        return 0;
+    }
+    NativeInstance *p=BRIDGE->registry.instances;
+    while(p) {
+        NativeInstance *next=p->next;
+        BCALL(0x80440220,void (*)(void *,void *))(*(void **)0x8074f054,p);
+        p=next;
+    }
+    BCALL(0x8000443c,void *(*)(void *,int,unsigned))(&BRIDGE->registry,0,sizeof(BRIDGE->registry));
+    bridge_audio_release();
+    bridge_transfer_clear();
+    BRIDGE->manager_id=BRIDGE->manager=0;
+    BRIDGE->installed=0;
+    return 1;
+}
+
+unsigned native_bridge_move(unsigned x,unsigned z,unsigned nx,unsigned nz,unsigned rotation) {
+    bridge_rotation_move(x,z,nx,nz,rotation);
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(!p) return 0;
+    NativeInstance *target=native_find(&BRIDGE->registry,1,nx,nz,0);
+    if(target && target!=p) {
+        /* A previously unloaded placement at the destination must not steal
+         * the moved instance's identity or leave two owners of one anchor. */
+        target->field=0;target->wanted=target->pinned=0;
+        if(target->actor_id&&target->lifecycle!=NATIVE_DELETING) {
+            target->lifecycle=NATIVE_DELETING;
+            if(bridge_live(target->actor_id)==target->actor)
+                BCALL(0x802ac8d8,void (*)(unsigned))(target->actor);
+        }
+    }
+    if((p->rotation^rotation)&1) {unsigned w=p->width;p->width=p->depth;p->depth=w;}
+    p->x=nx;p->z=nz;p->rotation=rotation;p->requested_until=p->requested_switch=0;
+    if(p->actor)BCALL(0x80081a68,void (*)(unsigned,unsigned))(p->actor,(nz<<7)|nx|(p->layer<<14));
+    return 1;
+}
+
+unsigned bridge_bank_create(unsigned bank,unsigned heap,unsigned size,unsigned num,unsigned e,unsigned f) {
+    if(bank!=BRIDGE->record_bank) return bridge_original(22,bank,heap,size,num,e,f);
+    if(BWORD(bank,4)) return BWORD(bank,8);
+    if(num>64) return 0;
+    unsigned descriptor_heap=BWORD(0x8074f054,0);
+    if(!heap)heap=descriptor_heap;
+    unsigned entries=BCALL(0x804401a8,unsigned (*)(unsigned,unsigned,int))(descriptor_heap,num*8,32);
+    if(!entries) return 0;
+    BCALL(0x8000443c,void *(*)(void *,int,unsigned))((void *)entries,0,num*8);
+    BWORD(bank,0)=descriptor_heap;BWORD(bank,4)=heap;
+    BWORD(bank,8)=num;BWORD(bank,12)=entries;BWORD(bank,16)=0;BHALF(bank,20)=0;
+    return num;
+}
+unsigned bridge_bank_get(unsigned bank,unsigned slot,unsigned c,unsigned d,unsigned e,unsigned f) {
+    if(bank!=BRIDGE->record_bank) return bridge_original(23,bank,slot,c,d,e,f);
+    unsigned entries=BWORD(bank,12),count=BWORD(bank,8),index=BHALF(slot,0);
+    if(BRIDGE->creating && index==0xffff) {
+        index=BRIDGE->creating->resource_slot;BHALF(slot,0)=index;
+    }
+    if(index<count) return BWORD(entries,index*8);
+    for(unsigned i=0;i<count;++i) if(!BBYTE(entries,i*8+4)) {
+        unsigned parent=BWORD(bank,4);
+        unsigned cost=BCALL(0x802adea8,unsigned (*)(unsigned,unsigned))(0x8400,32);
+        unsigned total=BCALL(0x80440230,unsigned (*)(unsigned))(parent);
+        unsigned largest=BCALL(0x80440238,unsigned (*)(unsigned,int))(parent,32);
+        /* The town already consumes most of localHeap_p. Use unreserved
+         * root MEM2 space for the same native child heap when necessary;
+         * never spill optional actors into the small MEM1 game heap. */
+        if(!furniture_memory_safe(total,largest,cost)) {
+            parent=BWORD(0x8074e888,0);
+            if(!parent)return 0;
+            total=BCALL(0x80440230,unsigned (*)(unsigned))(parent);
+            largest=BCALL(0x80440238,unsigned (*)(unsigned,int))(parent,32);
+        }
+        if(!furniture_memory_safe(total,largest,cost))return 0;
+        unsigned name[2];name[0]=0x4f464e00;name[1]=0;
+        unsigned heap=BCALL(0x802add18,unsigned (*)(unsigned,unsigned,void *,unsigned,unsigned))
+            (0x8400,parent,name,32,0);
+        if(!heap) return 0;
+        BWORD(entries,i*8)=heap;BBYTE(entries,i*8+4)=1;
+        BHALF(slot,0)=i;++BWORD(bank,16);return heap;
+    }
+    return 0;
+}
+unsigned bridge_bank_release(unsigned bank,unsigned slot,unsigned c,unsigned d,unsigned e,unsigned f) {
+    if(bank!=BRIDGE->record_bank) return bridge_original(24,bank,slot,c,d,e,f);
+    unsigned i=BHALF(slot,0),entries=BWORD(bank,12);
+    if(i>=BWORD(bank,8)) return 0;
+    unsigned heap=BWORD(entries,i*8);
+    if(heap) BCALL(0x802ade28,void (*)(unsigned))(heap);
+    BWORD(entries,i*8)=0;BBYTE(entries,i*8+4)=0;BHALF(slot,0)=0xffff;
+    if(BWORD(bank,16)) --BWORD(bank,16);
+    return 0;
+}
+
+unsigned native_bridge_pin(unsigned x,unsigned z,unsigned pin) {
+    if(pin==2) {for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)
+        p->pinned=bridge_transfer_pin(p)||(p->actor&&bridge_live(p->actor_id)==p->actor&&
+            (p->audio_profile>>24)==0x33&&BBYTE(p->actor,0x409)==1);
+        return 1;}
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(p) p->pinned=pin;
+    return p!=0;
+}
+unsigned native_bridge_interactable(unsigned x,unsigned z) {
+    (void)x;(void)z;return 1; /* Physical furniture does not disappear at a view boundary. */
+}
+unsigned native_bridge_pickup_ready(unsigned x,unsigned z){
+ NativeInstance*p=native_find(&BRIDGE->registry,1,x,z,0);
+ if(native_bridge_transfer_busy(x,z)||!native_bridge_transfer_cell_free(x,z))return 0;
+ if(!p)return 1;
+ if(p->pinned||(p->requested_until&&(int)(p->requested_until-BRIDGE->ticks)>0))return 0;
+ if(p->lifecycle==NATIVE_DELETING)return 0;
+ return !p->actor_id||(bridge_live(p->actor_id)==p->actor&&BWORD(p->actor,0x3ac)==1);
+}
+unsigned native_bridge_owned(unsigned x,unsigned z) {
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    return p!=0;
+}
+
+/* Foreground eligibility with a common screen-center priority for actor and
+ * shared-model admission. Active interactions/contact precede ordinary views. */
+unsigned native_bridge_stream(unsigned manager) {
+    /* Rank visible field entries once per interval and admit at most 64 actors. */
+    if(!manager || !BRIDGE->installed || BRIDGE->ticks-BRIDGE->schedule_tick<15)return 0;
+    unsigned list=manager+0x10,count=BHALF(list,8);
+    if(count>640 || BHALF(list,10)!=0)return 0;
+    unsigned chosen[64],scores[64],used=0,entry=0;
+    BRIDGE->streaming=1;BRIDGE->suppress_create=1;
+    for(unsigned i=0;i<count;++i) {
+        entry=BCALL(0x8022a3f0,unsigned (*)(unsigned,unsigned))(list,entry);
+        if(entry<0x80004000||entry>=0x94000000)break;
+        unsigned item=BHALF(entry,0x4a);
+        if(BBYTE(entry,0x44)&1)continue; /* flying icons/transfer draws are not placements */
+        if(item<0x9000||item>0xcfff||(item&3)!=3)continue;
+        float *position=(float *)(entry+0x14);
+        unsigned x=((int)position[0])>>5,z=((int)position[2])>>5;
+        unsigned short plain=item&0xfffc;
+        void *bank=BCALL(0x800c24cc,void *(*)(void))();
+        unsigned char *bitm=BCALL(0x800c27e0,void *(*)(void *,unsigned short *))(bank,&plain);
+        if(!bitm || !outdoor_display_kind(bitm[0x166]))continue;
+        unsigned rotation=0;SideState *states=(SideState *)LIVE_STATES;
+        for(unsigned j=0;j<128;++j)if(states[j].id==item&&states[j].x==x&&states[j].z==z) {rotation=states[j].angle&3;break;}
+        unsigned size=bitm[0x179]>>4;
+        unsigned width=1+(size==2||(size==1&&!(rotation&1)));
+        unsigned depth=1+(size==2||(size==1&&(rotation&1)));
+        if(!native_bridge_consider(item,x,z,rotation,(unsigned)position,(width<<16)|depth))continue;
+        NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+        if(!p || (!p->pinned&&!native_bridge_visible_entry(entry)) || !native_recently_visible(p,BRIDGE->ticks))continue;
+        unsigned score=native_bridge_entry_priority(entry);
+        unsigned at=0;
+        while(at<used) {
+            unsigned other=chosen[at];float *op=(float *)(other+0x14);
+            unsigned ox=((int)op[0])>>5,oz=((int)op[2])>>5;
+            if(score<scores[at] || (score==scores[at] && (z<oz||(z==oz&&x<ox))))break;
+            ++at;
+        }
+        if(at>=64)continue;
+        if(used<64)++used;
+        for(unsigned j=used-1;j>at;--j) {chosen[j]=chosen[j-1];scores[j]=scores[j-1];}
+        chosen[at]=entry;scores[at]=score;
+    }
+    BRIDGE->suppress_create=0;
+    for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)p->wanted=p->pinned;
+    for(unsigned i=0;i<used;++i) {
+        float *position=(float *)(chosen[i]+0x14);
+        NativeInstance *p=native_find(&BRIDGE->registry,1,((int)position[0])>>5,((int)position[2])>>5,0);
+        if(p)p->wanted=1;
+    }
+    BRIDGE->scheduled=1;BRIDGE->schedule_tick=BRIDGE->ticks;
+    for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)
+        if(p->actor_id&&!p->wanted&&!p->pinned&&p->lifecycle!=NATIVE_DELETING) {
+            p->lifecycle=NATIVE_DELETING;
+            unsigned actor=bridge_live(p->actor_id);
+            if(actor==p->actor)BCALL(0x802ac8d8,void (*)(unsigned))(actor);
+        }
+    /* One slow/failed model must not stall every independent actor. Each
+     * candidate still checks its own model and audio readiness before reserving. */
+    for(unsigned i=0;i<used;++i) {
+        float *position=(float *)(chosen[i]+0x14);
+        NativeInstance *p=native_find(&BRIDGE->registry,1,((int)position[0])>>5,((int)position[2])>>5,0);
+        if(p)native_bridge_consider(p->item,p->x,p->z,p->rotation,(unsigned)position,(p->width<<16)|p->depth);
+    }
+    BRIDGE->streaming=0;return used;
+}
+
+/* Position is already adjusted for native model pivot by the movement adapter. */
+unsigned native_bridge_pose(unsigned x,unsigned z,unsigned position,unsigned yaw) {
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(!p||!p->actor||p->lifecycle!=NATIVE_ACTIVE)return 0;
+    BCALL(0x80004338,void *(*)(void *,const void *,unsigned))((void *)(p->actor+0x64),(void *)position,12);
+    BHALF(p->actor,0x7e)=yaw;
+    bridge_transfer_pose(p);
+    BCALL(BRIDGE->actor_text+0x4ad8,void (*)(unsigned,int))(p->actor,0);
+    return 1;
+}
+
+/* Indoor actors use flat matrices. Outdoor models must follow the same world
+ * curvature as foreground entries (dFgDraw::entry_c::drawModel). Keep the
+ * actor's logical matrix flat for interactions; curve only model submission. */
+unsigned bridge_calc_model(unsigned actor,unsigned matrix,unsigned c,unsigned d,unsigned e,unsigned f) {
+    if(matrix || !bridge_actor(actor))return bridge_original(30,actor,matrix,c,d,e,f);
+    float curved[12];
+    /* MWCC passes mAng by address; the caller loads it with lhz from r30. */
+    BCALL(0x8000bf3c,void (*)(float *,const float *,const short *))
+        (curved,(const float *)(actor+0x64),(const short *)(actor+0x7e));
+    unsigned bitm=BWORD(actor,0x3a0);
+    if(bitm && (BBYTE(bitm,0x179)>>4)==1) {
+        volatile union {unsigned bits;float value;} half;half.bits=0x41800000;
+        /* Preserve daFTR_c::setMtx's local +16 X offset for 2x1 models. */
+        for(unsigned row=0;row<12;row+=4)curved[row+3]+=curved[row]*half.value;
+    }
+    return bridge_original(30,actor,(unsigned)curved,c,d,e,f);
+}
+
+/* ready=2 queries ownership without changing resource readiness. */
+unsigned native_bridge_model_ready(unsigned x,unsigned z,unsigned ready) {
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0);
+    if(!p)return 0;
+    if(ready!=2)p->model_ready=ready!=0;
+    return p->actor && bridge_live(p->actor_id)==p->actor && (BWORD(p->actor,0x3b4)&8);
+}
+/* Same camera/frustum/curvature path as dFgDraw::entry_c::draw, with a
+ * one-tile resource margin to avoid cache churn at the viewport edge. */
+unsigned native_bridge_visible_entry(unsigned entry) {
+    if(!entry)return 0;
+    float *pos=(float *)(entry+0x14);
+    NativeInstance *p=native_find(&BRIDGE->registry,1,((int)pos[0])>>5,((int)pos[2])>>5,0);
+    if(p&&p->pinned)return 1;
+    if(BBYTE(entry,0x44)&4)return 0;
+    unsigned camera=BCALL(0x80162bf8,unsigned (*)(void))();
+    if(!camera)return 1; /* Unknown view must not trigger destructive eviction. */
+    float point[3]={pos[0],pos[1],pos[2]},sphere[4];
+    volatile union {unsigned bits;float value;} offset,margin;
+    offset.bits=0x4119999a; margin.bits=0x42000000;
+    float radius=*(float *)(entry+0x34);
+    point[1]+=radius-offset.value;
+    BCALL(0x800829d4,unsigned (*)(float *,const float *))(sphere,point);
+    sphere[3]=radius+margin.value;
+    return BCALL(0x802b7658,int (*)(unsigned,const float *))(camera+0x254,sphere)!=0;
+}
+/* dCamera::worldToScreen normalizes the curved scene coordinates to [0,1].
+ * Use the same foreground bounding center as native frustum culling. */
+unsigned native_bridge_entry_priority(unsigned entry){
+    float *pos=(float *)(entry+0x14);
+    unsigned x=((int)pos[0])>>5,z=((int)pos[2])>>5;
+    NativeInstance *p=native_find(&BRIDGE->registry,1,x,z,0),fallback;
+    if(!p){fallback.pinned=fallback.requested_until=fallback.lifecycle=0;fallback.width=fallback.depth=0;p=&fallback;}
+    if(p->pinned||(p->requested_until&&(int)(p->requested_until-BRIDGE->ticks)>0))return 0;
+    unsigned player=BCALL(0x800fbc7c,unsigned (*)(unsigned))(4),camera=BCALL(0x80162bf8,unsigned (*)(void))();
+    volatile union {unsigned bits;float value;} half,scale,offset,limit,tile,reach,unit_half,twotiles,zero;
+    half.bits=0x3f000000;scale.bits=0x44800000;offset.bits=0x4119999a;
+    limit.bits=0x46000000;tile.bits=0x42000000;reach.bits=0x44100000; /* 24 squared */
+    unit_half.bits=0x41800000;twotiles.bits=0x42800000;zero.bits=0;
+    unsigned score=0x3fffffff;int contact=0;
+    if(camera){
+        float point[3]={pos[0],pos[1]+*(float *)(entry+0x34)-offset.value,pos[2]},curved[3],sx,sy;
+        BCALL(0x800829d4,unsigned (*)(float*,const float*))(curved,point);
+        BCALL(0x8018a16c,void (*)(unsigned,float*,float*,const float*))(camera,&sx,&sy,curved);
+        float dx=(sx-half.value)*scale.value,dy=(sy-half.value)*scale.value;
+        if(dx>-limit.value&&dx<limit.value&&dy>-limit.value&&dy<limit.value)score=(unsigned)(int)(dx*dx+dy*dy);
+    }
+    if(player){
+        float *at=(float *)(player+0x64);
+        if(!camera){float dx=at[0]-pos[0],dz=at[2]-pos[2];score=(unsigned)(int)(dx*dx+dz*dz);}
+        unsigned w=p->width,h=p->depth;
+        if(!w||!h){
+            unsigned short plain=BHALF(entry,0x4a)&0xfffc;
+            unsigned char *b=BCALL(0x800c27e0,void*(*)(void*,unsigned short*))(BCALL(0x800c24cc,void*(*)(void))(),&plain);
+            unsigned rotation=0;SideState *states=(SideState*)LIVE_STATES;
+            for(unsigned i=0;i<128;++i)if(states[i].id==(plain|3)&&states[i].x==x&&states[i].z==z){rotation=states[i].angle&3;break;}
+            unsigned size=b?b[0x179]>>4:0;
+            w=1+(size==2||(size==1&&!(rotation&1)));h=1+(size==2||(size==1&&(rotation&1)));
+        }
+        float left=pos[0]-unit_half.value,top=pos[2]-unit_half.value;
+        float right=left+(w==2?twotiles.value:tile.value),bottom=top+(h==2?twotiles.value:tile.value);
+        float dx=at[0]<left?left-at[0]:at[0]>right?at[0]-right:zero.value;
+        float dz=at[2]<top?top-at[2]:at[2]>bottom?at[2]-bottom:zero.value;
+        contact=dx*dx+dz*dz<=reach.value;
+    }
+    return native_priority(p,score,contact,BRIDGE->ticks);
+}
+/* Model resources are private cache copies. Retire their unpinned actors and
+ * clear readiness so they cannot immediately reclaim a lower-priority slot. */
+unsigned native_bridge_unload_model(unsigned item,unsigned commit){
+    if(bridge_transfer_item_pin(item))return 0;
+    for(NativeInstance*p=BRIDGE->registry.instances;p;p=p->next)
+        if((p->item&0xfffc)==item&&(p->pinned||(p->requested_until&&(int)(p->requested_until-BRIDGE->ticks)>0)))return 0;
+    if(!commit)return 1;
+    for(NativeInstance*p=BRIDGE->registry.instances;p;p=p->next)if((p->item&0xfffc)==item){
+        p->model_ready=p->wanted=0;
+        if(p->actor_id&&p->lifecycle!=NATIVE_DELETING){
+            p->lifecycle=NATIVE_DELETING;
+            if(bridge_live(p->actor_id)==p->actor)BCALL(0x802ac8d8,void(*)(unsigned))(p->actor);
+        }else if(!p->actor_id&&p->lifecycle==NATIVE_RESERVED)native_retired(&BRIDGE->registry,p,p->generation);
+    }
+    return 1;
+}
+#include "furniture_rotations.c"
+#include "furniture_transfers.c"
+#include "native_audio.c"

@@ -1,0 +1,3 @@
+[submodule "cf-decomp"]
+	path = cf-decomp
+	url = https://github.com/ACreTeam/cf-decomp.git

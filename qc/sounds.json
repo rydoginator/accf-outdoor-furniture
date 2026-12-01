@@ -1,0 +1,1066 @@
+[
+  {
+    "id": "ftr-sfx-00",
+    "native_identifier": "FTR_SFX_NONE",
+    "value": 0,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-01",
+    "native_identifier": "FTR_SFX_SOFA",
+    "value": 1,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-02",
+    "native_identifier": "FTR_SFX_DRAWER_STORAGE",
+    "value": 2,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-03",
+    "native_identifier": "FTR_SFX_CABINET_STORAGE",
+    "value": 3,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-04",
+    "native_identifier": "FTR_SFX_WHOOPEE_CUSHION",
+    "value": 4,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-05",
+    "native_identifier": "FTR_SFX_LIGHT_SWITCH",
+    "value": 5,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-06",
+    "native_identifier": "FTR_SFX_FLUORESCENT_LIGHT",
+    "value": 6,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-07",
+    "native_identifier": "FTR_SFX_CANDLE",
+    "value": 7,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-08",
+    "native_identifier": "FTR_SFX_CHAIR",
+    "value": 8,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-09",
+    "native_identifier": "FTR_SFX_BED",
+    "value": 9,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-0a",
+    "native_identifier": "FTR_SFX_DOGHOUSE",
+    "value": 10,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-0b",
+    "native_identifier": "FTR_SFX_MASTER_SWORD",
+    "value": 11,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-0c",
+    "native_identifier": "FTR_SFX_ARWING",
+    "value": 12,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-0d",
+    "native_identifier": "FTR_SFX_TRIFORCE",
+    "value": 13,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-0e",
+    "native_identifier": "FTR_SFX_BROWN_DRUM",
+    "value": 14,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-0f",
+    "native_identifier": "FTR_SFX_GREEN_DRUM",
+    "value": 15,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-10",
+    "native_identifier": "FTR_SFX_RED_DRUM",
+    "value": 16,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-11",
+    "native_identifier": "FTR_SFX_HAZARDOUS_DRUM",
+    "value": 17,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-12",
+    "native_identifier": "FTR_SFX_YELLOW_DRUM",
+    "value": 18,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-13",
+    "native_identifier": "FTR_SFX_URINAL",
+    "value": 19,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-14",
+    "native_identifier": "FTR_SFX_PIKMIN",
+    "value": 20,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-15",
+    "native_identifier": "FTR_SFX_ROLY_POLY_TOY",
+    "value": 21,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-16",
+    "native_identifier": "FTR_SFX_PIGGY_BANK",
+    "value": 22,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-17",
+    "native_identifier": "FTR_SFX_GONG",
+    "value": 23,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-18",
+    "native_identifier": "FTR_SFX_COIN",
+    "value": 24,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-19",
+    "native_identifier": "FTR_SFX_PIPE",
+    "value": 25,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-1a",
+    "native_identifier": "FTR_SFX_FIRE_FLOWER",
+    "value": 26,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-1b",
+    "native_identifier": "FTR_SFX_FLAG",
+    "value": 27,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-1c",
+    "native_identifier": "FTR_SFX_QUESTION_BLOCK",
+    "value": 28,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-1d",
+    "native_identifier": "FTR_SFX_MUSHROOM",
+    "value": 29,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-1e",
+    "native_identifier": "FTR_SFX_KOOPA_TROOPA_SHELL",
+    "value": 30,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-1f",
+    "native_identifier": "FTR_SFX_BULLET_BILL_CANNON",
+    "value": 31,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-20",
+    "native_identifier": "FTR_SFX_PINBALL_MACHINE",
+    "value": 32,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-21",
+    "native_identifier": "FTR_SFX_PUNCHING_BAG",
+    "value": 33,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-22",
+    "native_identifier": "FTR_SFX_BOWLING_PIN",
+    "value": 34,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-23",
+    "native_identifier": "FTR_SFX_BEAR_POLE",
+    "value": 35,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-24",
+    "native_identifier": "FTR_SFX_EAGLE_POLE",
+    "value": 36,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-25",
+    "native_identifier": "FTR_SFX_FROG_WOMAN_POLE",
+    "value": 37,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-26",
+    "native_identifier": "FTR_SFX_RAVEN_POLE",
+    "value": 38,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-27",
+    "native_identifier": "FTR_SFX_GLOBE",
+    "value": 39,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-28",
+    "native_identifier": "FTR_SFX_1UP_MUSHROOM",
+    "value": 40,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-29",
+    "native_identifier": "FTR_SFX_SPEED_BAG",
+    "value": 41,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-2a",
+    "native_identifier": "FTR_SFX_GAS_PUMP",
+    "value": 42,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-2b",
+    "native_identifier": "FTR_SFX_WHEELBARROW",
+    "value": 43,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-2c",
+    "native_identifier": "FTR_SFX_WESTERN_TOILET",
+    "value": 44,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-2d",
+    "native_identifier": "FTR_SFX_MASSAGE_CHAIR",
+    "value": 45,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-2e",
+    "native_identifier": "FTR_SFX_LAB_CHAIR",
+    "value": 46,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-2f",
+    "native_identifier": "FTR_SFX_LAB_BENCH",
+    "value": 47,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-30",
+    "native_identifier": "FTR_SFX_FLYING_SAUCER",
+    "value": 48,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-31",
+    "native_identifier": "FTR_SFX_BARBECUE_GRILL",
+    "value": 49,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-32",
+    "native_identifier": "FTR_SFX_HAMSTER_CAGE",
+    "value": 50,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-33",
+    "native_identifier": "FTR_SFX_TORCH",
+    "value": 51,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-34",
+    "native_identifier": "FTR_SFX_BIRDCAGE",
+    "value": 52,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-35",
+    "native_identifier": "FTR_SFX_BONFIRE",
+    "value": 53,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-36",
+    "native_identifier": "FTR_SFX_CAMPFIRE",
+    "value": 54,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-37",
+    "native_identifier": "FTR_SFX_SUNKEN_HEARTH",
+    "value": 55,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-38",
+    "native_identifier": "FTR_SFX_POTBELLY_STOVE",
+    "value": 56,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-39",
+    "native_identifier": "FTR_SFX_SPACE_HEATER",
+    "value": 57,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-3a",
+    "native_identifier": "FTR_SFX_FIREPLACE",
+    "value": 58,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-3b",
+    "native_identifier": "FTR_SFX_POOL",
+    "value": 59,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-3c",
+    "native_identifier": "FTR_SFX_FIRE_BAR",
+    "value": 60,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-3d",
+    "native_identifier": "FTR_SFX_OLD_SEWING_MACHINE",
+    "value": 61,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-3e",
+    "native_identifier": "FTR_SFX_STAR",
+    "value": 62,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-3f",
+    "native_identifier": "FTR_SFX_MERRY_GO_ROUND",
+    "value": 63,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-40",
+    "native_identifier": "FTR_SFX_METROID",
+    "value": 64,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-41",
+    "native_identifier": "FTR_SFX_UPRIGHT_ARCADE_MACHINE",
+    "value": 65,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-42",
+    "native_identifier": "FTR_SFX_LAWN_MOWER",
+    "value": 66,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-43",
+    "native_identifier": "FTR_SFX_MERLION",
+    "value": 67,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-44",
+    "native_identifier": "FTR_SFX_MODEL_RAILWAY",
+    "value": 68,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-45",
+    "native_identifier": "FTR_SFX_FAN",
+    "value": 69,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-46",
+    "native_identifier": "FTR_SFX_SPRINKLER",
+    "value": 70,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-47",
+    "native_identifier": "FTR_SFX_TWIN_TUB_WASHER",
+    "value": 71,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-48",
+    "native_identifier": "FTR_SFX_AUTOMATIC_WASHER",
+    "value": 72,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-49",
+    "native_identifier": "FTR_SFX_BLENDER",
+    "value": 73,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-4a",
+    "native_identifier": "FTR_SFX_OUTDOOR_BATH",
+    "value": 74,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-4b",
+    "native_identifier": "FTR_SFX_AMAZING_MACHINE",
+    "value": 75,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-4c",
+    "native_identifier": "FTR_SFX_PEEING_BOY_STATUE",
+    "value": 76,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-4d",
+    "native_identifier": "FTR_SFX_COOKTOP",
+    "value": 77,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-4e",
+    "native_identifier": "FTR_SFX_KITCHEN_SINK",
+    "value": 78,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-4f",
+    "native_identifier": "FTR_SFX_DRUM_WASHER",
+    "value": 79,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-50",
+    "native_identifier": "FTR_SFX_MICROWAVE",
+    "value": 80,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-51",
+    "native_identifier": "FTR_SFX_HONEYBEE",
+    "value": 81,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-52",
+    "native_identifier": "FTR_SFX_HORNET",
+    "value": 82,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-53",
+    "native_identifier": "FTR_SFX_BROWN_CICADA",
+    "value": 83,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-54",
+    "native_identifier": "FTR_SFX_ROBUST_CICADA",
+    "value": 84,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-55",
+    "native_identifier": "FTR_SFX_EVENING_CICADA",
+    "value": 85,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-56",
+    "native_identifier": "FTR_SFX_MOSQUITO",
+    "value": 86,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-57",
+    "native_identifier": "FTR_SFX_FLY",
+    "value": 87,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-58",
+    "native_identifier": "FTR_SFX_REFRIGERATOR",
+    "value": 88,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-59",
+    "native_identifier": "FTR_SFX_TREASURE_CHEST",
+    "value": 89,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-5a",
+    "native_identifier": "FTR_SFX_MUMMY_COFFIN",
+    "value": 90,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-5b",
+    "native_identifier": "FTR_SFX_SAFE",
+    "value": 91,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-5c",
+    "native_identifier": "FTR_SFX_VICTORY_DARUMA",
+    "value": 92,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-5d",
+    "native_identifier": "FTR_SFX_CLOTHING_CASE",
+    "value": 93,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-5e",
+    "native_identifier": "FTR_SFX_DARUMA",
+    "value": 94,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-5f",
+    "native_identifier": "FTR_SFX_MINI_DARUMA",
+    "value": 95,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-60",
+    "native_identifier": "FTR_SFX_NINJA_SWORD",
+    "value": 96,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-61",
+    "native_identifier": "FTR_SFX_COMPUTER",
+    "value": 97,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-62",
+    "native_identifier": "FTR_SFX_WOODEN_CHAIR",
+    "value": 98,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-63",
+    "native_identifier": "FTR_SFX_STANDARD_CLOCK",
+    "value": 99,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-64",
+    "native_identifier": "FTR_SFX_PENDULUM_CLOCK",
+    "value": 100,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-65",
+    "native_identifier": "FTR_SFX_CUCKOO_CLOCK",
+    "value": 101,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-66",
+    "native_identifier": "FTR_SFX_CHIMING_CLOCK",
+    "value": 102,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-67",
+    "native_identifier": "FTR_SFX_TV",
+    "value": 103,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-68",
+    "native_identifier": "FTR_SFX_TV_VCR_COMBO",
+    "value": 104,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-69",
+    "native_identifier": "FTR_SFX_F_ZERO",
+    "value": 105,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-6a",
+    "native_identifier": "FTR_SFX_JACK_IN_THE_BOX",
+    "value": 106,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-6b",
+    "native_identifier": "FTR_SFX_VINYL_RECORD_PLAYER",
+    "value": 107,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-6c",
+    "native_identifier": "FTR_SFX_MUSIC_BOX",
+    "value": 108,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-6d",
+    "native_identifier": "FTR_SFX_DEER_SCARE",
+    "value": 109,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-6e",
+    "native_identifier": "FTR_SFX_DRINKING_BIRD",
+    "value": 110,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-6f",
+    "native_identifier": "FTR_SFX_CLACKER_TOY",
+    "value": 111,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-70",
+    "native_identifier": "FTR_SFX_TRASH_CAN",
+    "value": 112,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-71",
+    "native_identifier": "FTR_SFX_MATRYOSHKA",
+    "value": 113,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-72",
+    "native_identifier": "FTR_SFX_TOASTER",
+    "value": 114,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-73",
+    "native_identifier": "FTR_SFX_CANDY_MACHINE",
+    "value": 115,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-74",
+    "native_identifier": "FTR_SFX_CASH_REGISTER",
+    "value": 116,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-75",
+    "native_identifier": "FTR_SFX_UNKNOWN_MACHINE",
+    "value": 117,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-76",
+    "native_identifier": "FTR_SFX_VISION_TESTER",
+    "value": 118,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-77",
+    "native_identifier": "FTR_SFX_CRADLE",
+    "value": 119,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-78",
+    "native_identifier": "FTR_SFX_BOWLING_BALL_RETURN",
+    "value": 120,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-79",
+    "native_identifier": "FTR_SFX_METRONOME",
+    "value": 121,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-7a",
+    "native_identifier": "FTR_SFX_WHEAT_FIELD",
+    "value": 122,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-7b",
+    "native_identifier": "FTR_SFX_GRAMOPHONE",
+    "value": 123,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-7c",
+    "native_identifier": "FTR_SFX_TAPE_RECORDER",
+    "value": 124,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-7d",
+    "native_identifier": "FTR_SFX_RETRO_STEREO",
+    "value": 125,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-7e",
+    "native_identifier": "FTR_SFX_DICE_STEREO",
+    "value": 126,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-7f",
+    "native_identifier": "FTR_SFX_RADIO_CASSETTE_PLAYER",
+    "value": 127,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-80",
+    "native_identifier": "FTR_SFX_CD_RADIO_CASSETTE_PLAYER",
+    "value": 128,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-81",
+    "native_identifier": "FTR_SFX_DUAL_CASSETTE_BOOMBOX",
+    "value": 129,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-82",
+    "native_identifier": "FTR_SFX_ROBO_STEREO",
+    "value": 130,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-83",
+    "native_identifier": "FTR_SFX_BABY_CARRIAGE",
+    "value": 131,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-84",
+    "native_identifier": "FTR_SFX_ROBO_DRESSER",
+    "value": 132,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-85",
+    "native_identifier": "FTR_SFX_LOCKER",
+    "value": 133,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-86",
+    "native_identifier": "FTR_SFX_REGAL_STYLE_BED",
+    "value": 134,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-87",
+    "native_identifier": "FTR_SFX_LONG_LOCUST",
+    "value": 135,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-88",
+    "native_identifier": "FTR_SFX_MOLE_CRICKET",
+    "value": 136,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-89",
+    "native_identifier": "FTR_SFX_WALKER_CICADA",
+    "value": 137,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-8a",
+    "native_identifier": "FTR_SFX_WHEELED_FURNITURE",
+    "value": 138,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-8b",
+    "native_identifier": "FTR_SFX_BATHTUB",
+    "value": 139,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-8c",
+    "native_identifier": "FTR_SFX_ROCKET",
+    "value": 140,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-8d",
+    "native_identifier": "FTR_SFX_MOUTH_OF_TRUTH",
+    "value": 141,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-8e",
+    "native_identifier": "FTR_SFX_SHAVED_ICE_MAKER",
+    "value": 142,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-8f",
+    "native_identifier": "FTR_SFX_YOSHI_EGG",
+    "value": 143,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-90",
+    "native_identifier": "FTR_SFX_BIRTHDAY_CAKE",
+    "value": 144,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-91",
+    "native_identifier": "FTR_SFX_FORTUNE_TELLING_PHONE",
+    "value": 145,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-92",
+    "native_identifier": "FTR_SFX_SNOW_GLOBE",
+    "value": 146,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-93",
+    "native_identifier": "FTR_SFX_WHITE_KATANA",
+    "value": 147,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-94",
+    "native_identifier": "FTR_SFX_PAPIER_MACHE_TIGER",
+    "value": 148,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-95",
+    "native_identifier": "FTR_SFX_HIBACHI",
+    "value": 149,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-96",
+    "native_identifier": "FTR_SFX_MOUNTAIN_BIKE",
+    "value": 150,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  },
+  {
+    "id": "ftr-sfx-97",
+    "native_identifier": "FTR_SFX_COOLER_BAG",
+    "value": 151,
+    "source": "cf-decomp/include/game/game/d_item.hpp:enum FtrSfx",
+    "gameplay_verification": "not tested"
+  }
+]

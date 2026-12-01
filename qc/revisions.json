@@ -1,0 +1,9 @@
+[
+  {
+    "version": "0.01",
+    "archive": "ACCF_OutdoorFurniture_v0.01.zip",
+    "archive_sha256": "d9b2210a317d161f01938f92e5e73276fd352c4a39df29271ec8c0a6d27fb95b",
+    "source_rebuild_matches": false,
+    "gameplay_qc": "pending"
+  }
+]
