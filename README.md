@@ -372,6 +372,10 @@ Keep changes focused and preserve existing controls and working behavior. Use th
 
 Do not include Nintendo executables, REL files, game assets, personal saves, or generated diagnostic files in source contributions. Supply original game files locally when building.
 
+# AI Disclaimer
+
+AI assistance was used in R&D but was not the sole driver of this project.
+
 ## Credits
 
 The [ACreTeam cf-decomp project](https://github.com/ACreTeam/cf-decomp) provides the decompiled game source used to investigate native furniture behavior. It is included as a Git submodule. Nintendo game files are not included with this mod.
