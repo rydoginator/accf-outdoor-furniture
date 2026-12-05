@@ -15,7 +15,8 @@ def main():
     if not re.fullmatch(r'0\.\d{2}',version): raise ValueError('VERSION must use 0.01, 0.02, ... format')
     if args.local_id and not re.fullmatch(r'[0-9a-f]{8}',args.local_id): raise ValueError('local ID must be eight lowercase hex digits')
     tag='v'+version.replace('.','')
-    patch_tag=tag+('_local_'+args.local_id if args.local_id else '')
+    region_key = args.region if '_' in args.region else args.region + '_00'
+    patch_tag=tag+'_'+region_key+('_local_'+args.local_id if args.local_id else '')
     visible_id=args.local_id if not args.public_release else None
     display='Outdoor Furniture v'+version+(' local '+visible_id if visible_id else '')
     p=args.output;p.mkdir(exist_ok=True,parents=True);assets=p/'patch';assets.mkdir(exist_ok=True)
@@ -33,7 +34,7 @@ def main():
         raise ValueError('Source-built payload required')
     root=ET.Element('wiidisc',{'version':'1'});ET.SubElement(root,'id',{'game':args.region[:4],'developer':'01','version':str(layout.get('revision',0))})
     opts=ET.SubElement(root,'options');sec=ET.SubElement(opts,'section',{'name':'Outdoor Furniture'})
-    opt=ET.SubElement(sec,'option',{'name':display,'id':'outdoor_furniture_'+tag,'default':'1'})
+    opt=ET.SubElement(sec,'option',{'name':display,'id':'outdoor_furniture_'+tag+'_'+region_key,'default':'1'})
     variants=[(patch_tag,'Enabled',args.payload.read_bytes() if args.payload else None)]
     results={}
     for pid,label,payload in variants:
@@ -53,7 +54,7 @@ def main():
             (assets/name).write_bytes(data)
             ET.SubElement(patch,'file',{'disc':'main.dol','external':'patch/'+name,'offset':hex(offset),'resize':str(append).lower()})
     ET.SubElement(opt,'choice',{'name':'Disabled'})
-    ET.indent(root);xml=p/('OutdoorFurnitureV'+version+('-local-'+visible_id if visible_id else '')+'.xml');ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
+    ET.indent(root);xml=p/('OutdoorFurnitureV'+version+'-'+region_key+('-local-'+visible_id if visible_id else '')+'.xml');ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
     for patch in ET.parse(xml).findall('./patch'):
         if orig is None: continue
         check=bytearray(orig)

@@ -764,5 +764,75 @@
     "archive_sha256": "bd2920d0b5a7d986a445daadccab6e9e703097537b8aaa3d1eaefdd56246406d",
     "built_at_utc": "2026-12-05T06:39:15.584407+00:00",
     "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-8f5a62a4",
+    "archive": "ACCF_OutdoorFurniture_v0.02.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "f0676ab7424e28fb7b3946d9f2040fd4e686e823ea185494fb7cec541d90d9ad",
+    "built_at_utc": "2026-12-05T07:11:41.155232+00:00",
+    "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-37417383",
+    "archive": "ACCF_OutdoorFurniture_v0.02-RUUP01.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "64ec60e51a85e347c72e57cb8b96fcc4b8d0d3920b059aba86a9888f8e60364a",
+    "built_at_utc": "2026-12-05T07:11:46.407769+00:00",
+    "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-7835fab1",
+    "archive": "ACCF_OutdoorFurniture_v0.02-RUUE01_01.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "4a36d2d1c0d54cd8dd61d7736ebb20086939ad0007b2aa447575b7aee4f3e044",
+    "built_at_utc": "2026-12-05T07:11:52.071477+00:00",
+    "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-eab5f6d2",
+    "archive": "ACCF_OutdoorFurniture_v0.02-RUUP01_01.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "f5fb1f3eed13f9f974ccdb57e4ce0c217971dc496f763ade14b97d746d994db6",
+    "built_at_utc": "2026-12-05T07:11:57.619001+00:00",
+    "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-799f40cf",
+    "archive": "ACCF_OutdoorFurniture_v0.02-RUUJ01_01.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "86261d92fb74986dec85737d927f6780023e768ebf22ce3a023fad33a6e95daf",
+    "built_at_utc": "2026-12-05T07:12:03.330887+00:00",
+    "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-5720a849",
+    "archive": "ACCF_OutdoorFurniture_v0.02-RUUJ01_02.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "8d72115fafccc40e27aeaaf997e09cd69096593569454f09145c19b20567a8c1",
+    "built_at_utc": "2026-12-05T07:12:09.367573+00:00",
+    "gameplay_qc": "pending"
+  },
+  {
+    "version": "0.02",
+    "build_id": "local-eff00763",
+    "archive": "ACCF_OutdoorFurniture_v0.02-RUUK01_01.zip",
+    "release_kind": "public",
+    "build_label": "v0.02",
+    "archive_sha256": "34b55c6f844caf17453e8233eee0ac96d9134e14dd2f17a54b52672be0705759",
+    "built_at_utc": "2026-12-05T07:12:15.467666+00:00",
+    "gameplay_qc": "pending"
   }
 ]

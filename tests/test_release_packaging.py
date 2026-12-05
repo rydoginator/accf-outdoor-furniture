@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as temp:
   xml=next(package.glob('*.xml'));option=E.parse(xml).find('./options/section/option')
   assert [c.get('name') for c in option.findall('choice')]==['Enabled','Disabled']
   if public:
-   assert xml.name=='OutdoorFurnitureV'+version+'.xml' and option.get('name')=='Outdoor Furniture v'+version
+   assert xml.name=='OutdoorFurnitureV'+version+'-RUUE01_00.xml' and option.get('name')=='Outdoor Furniture v'+version
    assert ident not in (package/'README.txt').read_text(encoding='utf-8')
   else:assert ident in xml.name and ident in option.get('name')
   metadata={'version':version,'build_id':'local-'+ident,'release_kind':'public' if public else 'private','build_label':'v'+version+('' if public else '-local-'+ident)}
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as temp:
   (package/'build-info.json').write_text(json.dumps(metadata),encoding='utf-8')
   info,manifest,files=package_files(package);target=root/('public-install' if public else 'private-install');target.mkdir()
   install(package,target,backup_dir=root/'backups')
-  assert (target/('OutdoorFurnitureV'+version+'.xml')).read_bytes()==manifest.read_bytes()
+  assert (target/('OutdoorFurnitureV'+version+'-RUUE01_00.xml')).read_bytes()==manifest.read_bytes()
   assert all((target/relative).read_bytes()==source.read_bytes() for source,relative in files)
  private,public=packages
  assert {p.name:p.read_bytes() for p in (private/'patch').iterdir()}=={p.name:p.read_bytes() for p in (public/'patch').iterdir()}

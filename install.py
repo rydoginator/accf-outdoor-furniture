@@ -32,6 +32,18 @@ def latest_package():
     return ROOT / 'dist' / name.removesuffix('.zip')
 
 
+def region_key(tree):
+    disc = tree.find('id')
+    if disc is None:
+        return None
+    game = disc.get('game', '')
+    developer = disc.get('developer', '01')
+    revision = disc.get('version', '0')
+    if not re.fullmatch(r'RUU[EJPK]', game) or developer != '01' or not re.fullmatch(r'[0-9]{1,2}', revision):
+        return None
+    return f'{game}{developer}_{int(revision):02d}'
+
+
 def package_files(package):
     """Validate package metadata and return the XML plus its referenced assets."""
     info = json.loads((package / 'build-info.json').read_text(encoding='utf-8'))
@@ -40,8 +52,20 @@ def package_files(package):
         raise ValueError('Package version or build ID is invalid')
     local_id = info['build_id'].removeprefix('local-')
     public=info.get('release_kind')=='public'
-    xml = package / (f'OutdoorFurnitureV{version}.xml' if public else f'OutdoorFurnitureV{version}-local-{local_id}.xml')
+    manifests = list(package.glob('OutdoorFurnitureV*.xml'))
+    if len(manifests) != 1:
+        raise ValueError('Expected one Outdoor Furniture manifest per regional package')
+    xml, = manifests
     tree = ET.parse(xml)
+    region = region_key(tree)
+    if not region:
+        raise ValueError('Invalid game or revision in Riivolution manifest')
+    suffix = '' if public else f'-local-{local_id}'
+    legacy = xml.name == f'OutdoorFurnitureV{version}{suffix}.xml'
+    if not legacy and xml.name != f'OutdoorFurnitureV{version}-{region}{suffix}.xml':
+        raise ValueError('Manifest filename disagrees with its target or build metadata')
+    tag = 'v' + version.replace('.', '')
+    namespace = tag if legacy else f'{tag}_{region}'
     option = tree.find('./options/section/option')
     choices = option.findall('./choice') if option is not None else []
     default = int(option.get('default', '0')) if option is not None else -1
@@ -52,7 +76,7 @@ def package_files(package):
     files = []
     for entry in tree.findall('./patch/file'):
         external = entry.get('external', '')
-        if not re.fullmatch(r'patch/v\d{3}_local_[0-9a-f]{8}_(?:[0-9A-F]{8}|payload)\.bin', external):
+        if not re.fullmatch(rf'patch/{namespace}_local_{local_id}_(?:[0-9A-F]{{8}}|payload)\.bin', external):
             raise ValueError('Unsafe or unexpected patch path: ' + external)
         source = package / external
         if not source.is_file() or source.resolve().parent != (package / 'patch').resolve():
@@ -60,7 +84,7 @@ def package_files(package):
         files.append((source, Path(external)))
     if not files or not any(rel.name.endswith('_payload.bin') for _, rel in files):
         raise ValueError('Package has no complete payload')
-    if tree.find('./options/section/option').get('id') != 'outdoor_furniture_v' + version.replace('.', ''):
+    if tree.find('./options/section/option').get('id') != 'outdoor_furniture_' + namespace:
         raise ValueError('Unexpected Riivolution option ID')
     archive = Path(str(package) + '.zip')
     if not archive.is_file() or sha256(archive) != info['archive_sha256']:
@@ -83,7 +107,8 @@ def install(package, destination, dry_run=False, backup_dir=None):
     patch_dir = target / 'patch'
     if patch_dir.exists() and not patch_dir.is_dir():
         raise ValueError('Patch path is not a directory: ' + str(patch_dir))
-    final_xml = target / f'OutdoorFurnitureV{info["version"]}.xml'
+    region = region_key(ET.parse(xml))
+    final_xml = target / f'OutdoorFurnitureV{info["version"]}-{region}.xml'
     for source, relative in files:
         existing = target / relative
         if existing.exists() and sha256(existing) != sha256(source):
@@ -106,10 +131,13 @@ def install(package, destination, dry_run=False, backup_dir=None):
         if older == final_xml:
             continue
         try:
-            option = ET.parse(older).find('./options/section/option')
+            tree = ET.parse(older)
+            option = tree.find('./options/section/option')
         except ET.ParseError:
             continue
-        if option is None or not re.fullmatch(r'outdoor_furniture_v[0-9]+', option.get('id', '')):
+        if option is None or not re.fullmatch(r'outdoor_furniture_v[0-9]+(?:_RUU[EJPK]01_[0-9]{2})?', option.get('id', '')):
+            continue
+        if region_key(tree) != region:
             continue
         disabled = older.with_name(older.name + '.previous')
         if disabled.exists():

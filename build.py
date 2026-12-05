@@ -51,6 +51,33 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def pack_public_release(output, version, regions):
+    """Merge just this build's validated manifests and assets into a directly extractable ZIP."""
+    from install import package_files, region_key
+    import xml.etree.ElementTree as ET
+    archive = output / f'ACCF_OutdoorFurniture_v{version}-all-regions.zip'
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        staged = Path(temp) / archive.name
+        with zipfile.ZipFile(staged, 'w', zipfile.ZIP_DEFLATED) as release:
+            names = set()
+            for region in regions:
+                suffix = '' if region == 'RUUE01' else '-' + region
+                package = output / f'ACCF_OutdoorFurniture_v{version}{suffix}'
+                info, xml, assets = package_files(package)
+                target = region if '_' in region else region + '_00'
+                if info.get('release_kind') != 'public' or region_key(ET.parse(xml)) != target:
+                    raise ValueError(f'Unexpected release package for {region}')
+                for source, relative in [(xml, Path(xml.name)), *assets]:
+                    name = relative.as_posix()
+                    if name.casefold() in names:
+                        raise ValueError(f'Duplicate release path {name}')
+                    names.add(name.casefold())
+                    release.write(source, name)
+            release.write(ROOT / 'README.md', 'README.txt')
+        staged.replace(archive)
+    print('Release ZIP:', archive)
+
+
 def main():
     """Validate inputs, run automated checks, and create the Riivolution package."""
     p = argparse.ArgumentParser(description=__doc__)
@@ -77,6 +104,8 @@ def main():
         common = [arg for arg in sys.argv[1:] if arg != '--all-regions']
         for region in regions:
             run(sys.executable, ROOT/'build.py', *common, '--region', region)
+        if a.public_release:
+            pack_public_release(a.output.resolve(), (ROOT/'VERSION').read_text().strip(), regions)
         return
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     if not re.fullmatch(r'0\.\d{2}', version):

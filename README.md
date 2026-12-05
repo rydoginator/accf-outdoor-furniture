@@ -1,6 +1,6 @@
 # Animal Crossing: City Folk Outdoor Furniture
 
-**Development version: v0.01. Experimental.** This mod allows placing furniture outdoors in Animal Crossing: City Folk and adds outdoor rendering, collision, movement, and selected interactions. The long-term goal is vanilla indoor furniture behavior outdoors. The current patch does not meet that goal yet.
+**Development version: v0.02. Experimental.** This mod allows placing furniture outdoors in Animal Crossing: City Folk and adds outdoor rendering, collision, movement, and selected interactions. The long-term goal is vanilla indoor furniture behavior outdoors. The current patch does not meet that goal yet.
 
 ## Features
 
@@ -279,7 +279,7 @@ This creates `dist/ACCF_OutdoorFurniture_v0.01/` and a matching ZIP. The Riivolu
 | Argument | Description |
 |---|---|
 | `--region` | Select RUUE01, RUUP01, RUUE01_01, RUUP01_01, RUUJ01_01, RUUJ01_02, or RUUK01_01 |
-| `--all-regions` | Build a separate ZIP for every enabled revision |
+| `--all-regions` | Build a separate ZIP for every enabled revision. Add `--public` to also create one combined release ZIP |
 | `--cf-decomp` | Use symbol maps from a specific cf-decomp checkout |
 | `--dol` | Verify the package against an original executable |
 | `--rels` | Path to the original REL directory |
@@ -346,10 +346,6 @@ The native actor mapping is generated below from the same [catalog](qc/catalog.j
 Keep changes focused and preserve existing controls and working behavior. Use the linked `cf-decomp` source and original binaries to check native functions, then run the relevant automated tests and record gameplay results in the portal.
 
 Do not include Nintendo executables, REL files, game assets, personal saves, or generated diagnostic files in source contributions. Supply original game files locally when building.
-
-# AI Disclaimer
-
-AI assistance was used in R&D but was not the sole driver of this project.
 
 ## Credits
 
@@ -428,3 +424,5 @@ The [ACreTeam cf-decomp project](https://github.com/ACreTeam/cf-decomp) provides
 
 </details>
 <!-- native-catalog:end -->
+
+Extract `ACCF_OutdoorFurniture_v0.01-all-regions.zip` into the Riivolution directory. Keep the XML files alongside the shared `patch/` folder. Each XML filename includes the disc ID and revision.
