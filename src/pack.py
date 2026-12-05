@@ -7,7 +7,7 @@ p=Path(__file__).parent
 raw=bytearray((p/'hooks.bin').read_bytes());i=0
 for name,addr,want in HOOKS:
  a,w,n=struct.unpack_from('>III',raw,i);i+=12
- assert (a,w)==(addr,want),(name,hex(a),hex(w))
+ assert a == addr,(name,hex(a)) # Original instruction validated by overlay_writes
  block=bytes(raw[i:i+n]);i+=n
  assert len(block)==n and n%8==0 and block[-4:]==b'\0'*4
 assert raw[i:i+12]==bytes(12) and i+12==len(raw)

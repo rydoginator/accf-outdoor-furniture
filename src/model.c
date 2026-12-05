@@ -1,3 +1,5 @@
+#include "region_rel.h"
+#include "regional_calls.h"
 #include "native_behaviors.h"
 #include "memory_policy.h"
 /* RUUE01: freestanding PPC code; only native game calls, no external runtime. */
@@ -7,7 +9,7 @@ typedef unsigned int u32;
 typedef signed int s32;
 typedef struct { u8 loader[0x70]; u16 id; u16 status; u32 model; } Slot;
 _Static_assert(sizeof(Slot)==120,"cache layout");
-#define FN(addr, sig) ((sig)(addr))
+#define FN(addr, sig) ((sig)(OF_NATIVE(addr)))
 #define WORD(p, off) (*(volatile u32 *)((u8 *)(p)+(off)))
 /* Native foreground manager has at most 640 active entries. This is a
  * traversal scratch bound, NOT a furniture slot limit. */
@@ -132,7 +134,7 @@ int bed_scene_context(Cache **cp,u32 attr,u32 callback){
  * these never call the town's Drop branch. Keep every vanilla answer. */
 static u32 display_module(u32 id,u32 text_size){
  for(u32 m=WORD(0x800030c8,0),n=0;mem(m)&&n<256;m=WORD(m,4),++n){
-  if(WORD(m,0)==id){u32 st=WORD(m,0x10);if(mem(st)&&WORD(st,12)==text_size)return WORD(st,8)&~3u;}
+  if(WORD(m,0)==id){u32 st=WORD(m,0x10);if(mem(st)&&WORD(st,12)==text_size && of_rel_layout(id,WORD(st,8)&~3u,text_size))return WORD(st,8)&~3u;}
  }
  return 0;
 }
@@ -163,7 +165,11 @@ void native_place_menu(void*select,u32 answer,u32 caller){
  /* Stack-built UTF-16 text avoids absolute data references in the payload. */
  volatile u32 text[8];text[0]=0x0050006c;text[1]=0x00610063;text[2]=0x00650020;text[3]=0x006f006e;
  text[4]=0x00200067;text[5]=0x0072006f;text[6]=0x0075006e;text[7]=0x00640000;
+#ifdef OF_KOREAN_WORD
+ if(!FN(0x801590f0,int(*)(void*,const u16*,int,u16,int))(slot+0x48,(const u16*)text,0,0,0))return;
+#else
  if(!FN(0x801590f0,int(*)(void*,const u16*,int))(slot+0x48,(const u16*)text,0))return;
+#endif
  *(u16*)(slot+8)=design?5:0x23;slot[10]=0;WORD(slot,0x138)=0;slot[0x13c]=0;
  if(design)WORD(select,0x960)|=1u<<count;
  WORD(select,0x930)=count+1;
@@ -541,7 +547,7 @@ static void install_grab_hook(Cache *c){
  for(int i=0;i<128 && mem(m);i++,m=WORD(m,4)){
   if(WORD(m,0)!=80)continue;
   u32 st=WORD(m,0x10);if(!mem(st)||WORD(m,0xc)<2)return;
-  u32 base=WORD(st,8)&~3u;if(!mem(base)||WORD(st,12)!=0x2de00)return;
+  u32 base=WORD(st,8)&~3u;if(!mem(base)||WORD(st,12)!=0x2de00||!of_rel_layout(80,base,0x2de00))return;
   u32 call=base+0x204;
   u32 original=0x48000001u|((0x801625d0u-call)&0x03fffffcu);
   u32 target=0x80810000u+WORD(0x80810000u,52);
@@ -1305,7 +1311,7 @@ static int rest_begin(Cache*c,void*p,u32 base,u16*tile,int x,int z,int kind,int 
 }
 static u32 furniture_actor_text(void){
  for(u32 m=WORD(0x800030c8,0),n=0;mem(m)&&n<256;m=WORD(m,4),++n){
-  if(WORD(m,0)==15){u32 s=WORD(m,0x10);if(mem(s)&&WORD(s,12)==0x91cc)return WORD(s,8)&~3u;}
+  if(WORD(m,0)==15){u32 s=WORD(m,0x10);if(mem(s)&&WORD(s,12)==0x91cc && of_rel_layout(15,WORD(s,8)&~3u,0x91cc))return WORD(s,8)&~3u;}
  }
  return 0;
 }
@@ -1390,7 +1396,7 @@ static int rest_tick(Cache*c,void*p,u32 base,void*field){
 }
 static u32 native_player_text(void){
  for(u32 m=WORD(0x800030c8,0),n=0;mem(m)&&n<128;m=WORD(m,4),++n){
-  if(WORD(m,0)==80){u32 st=WORD(m,0x10);if(mem(st)&&WORD(st,12)==0x2de00)return WORD(st,8)&~3u;}
+  if(WORD(m,0)==80){u32 st=WORD(m,0x10);if(mem(st)&&WORD(st,12)==0x2de00 && of_rel_layout(80,WORD(st,8)&~3u,0x2de00))return WORD(st,8)&~3u;}
  }
  return 0;
 }

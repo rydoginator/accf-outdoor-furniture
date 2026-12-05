@@ -25,10 +25,11 @@ These features are implemented to varying degrees. Placement, movement, chairs, 
 | Platform | Compatibility |
 |---|---|
 | NTSC-U (RUUE01, Revision 0) | Supported |
-| NTSC-U (Revision 1) | Unsupported |
-| PAL | Unsupported |
-| NTSC-J | Unsupported |
-| NTSC-K | Unsupported |
+| NTSC-U (Revision 1) | Experimental build from symbols. Boot and gameplay untested. |
+| PAL (RUUP01, Revision 0) | Experimental package available. Gameplay QC pending. |
+| PAL (Revision 1) | Experimental build from symbols. Boot and gameplay untested. |
+| NTSC-J (Revisions 1 and 2) | Experimental builds from symbols. Boot and gameplay untested. |
+| NTSC-K (Revision 1) | Untested and unsupported. The package uses inferred regional offsets. |
 | Dolphin Emulator | Development platform |
 | Nintendo Wii | Untested |
 | Multiplayer | Untested |
@@ -232,15 +233,13 @@ Keep `fg_furniture.dat` with the matching town save when backing up or restoring
 - LLVM objcopy
 - LLVM linker (`ld.lld`)
 - `readelf`
-- A host C compiler for `--all` or `--test-only`
-- An original NTSC-U Revision 0 `main.dol`
-- The original `rels/` directory
+- A host C compiler
 
-Game files must be supplied separately.
+The compiler and installer use the regional profiles included in the source. Original DOL and REL files are optional inputs for developer verification.
 
 ### Building
 
-Initialize the decompilation submodule:
+For development against the decompilation, initialize its submodule:
 
 ```bash
 git submodule update --init --recursive
@@ -252,23 +251,7 @@ Build the project from the repository root:
 python build.py
 ```
 
-The generated Riivolution XML and its required `patch/` files are placed in `dist/`. A small `build-info.json` records the build ID and file checksums for the installer. A normal build checks the original binaries and reconstructs the overlay, but does not run the regression suite, create a release ZIP, or update QC.
-
-To keep the original full build workflow:
-
-```bash
-python build.py --all
-```
-
-This also runs the automated tests, updates the QC catalog and revision, includes the README, and creates the release ZIP.
-
-To build the patch and update QC without the full release workflow:
-
-```bash
-python build.py --qc
-```
-
-QC files and personal test results are not included in the Riivolution patch package.
+The default package targets NTSC-U Rev 0. For a PAL Rev 0 package, run `python build.py --region RUUP01`. Both commands support `--public`. Packages and ZIP files are written to `dist/`.
 
 Local builds use the following naming format:
 
@@ -283,25 +266,22 @@ The build ID is an eight-character hash of the UTC build time. Private builds ke
 
 Local source builds may differ from the distributed release depending on the compiler version.
 
-To build the XML and patch files with public release names:
+To create a package with public release names:
 
 ```bash
 python build.py --public
 ```
 
-This creates `dist/ACCF_OutdoorFurniture_v0.01/`. The Riivolution option, XML filename, package name, and optional QC build label omit the hash. Internal patch filenames and build metadata keep it so builds can still be identified. This option does not publish anything or change `VERSION`; running it again replaces the public package in that output directory.
-
-For a public release ZIP with the full checks and QC updates, use:
-
-```bash
-python build.py --all --public
-```
+This creates `dist/ACCF_OutdoorFurniture_v0.01/` and a matching ZIP. The Riivolution option, XML filename, package name, and QC build label omit the hash. Internal patch filenames and build metadata keep it so builds can still be identified. This option does not publish anything or change `VERSION`; running it again replaces the public package in that output directory.
 
 ### Build Options
 
 | Argument | Description |
 |---|---|
-| `--dol` | Path to the original executable |
+| `--region` | Select RUUE01, RUUP01, RUUE01_01, RUUP01_01, RUUJ01_01, RUUJ01_02, or RUUK01_01 |
+| `--all-regions` | Build a separate ZIP for every enabled revision |
+| `--cf-decomp` | Use symbol maps from a specific cf-decomp checkout |
+| `--dol` | Verify the package against an original executable |
 | `--rels` | Path to the original REL directory |
 | `--output` | Output directory |
 | `--clang` | Clang executable |
@@ -310,8 +290,6 @@ python build.py --all --public
 | `--readelf` | Readelf executable |
 | `--cc` | Host C compiler |
 | `--test-only` | Run original-binary checks and host tests without producing a package |
-| `--qc` | Generate/check the QC catalog and register the build in the local portal |
-| `--all` | Run the original full workflow, including tests, QC, README and release ZIP |
 | `--clean` | Accepted for fresh builds; currently keeps previous output packages |
 | `--public` | Build a package with hash-free public names and labels |
 
@@ -323,7 +301,7 @@ To run the original-binary checks and host tests:
 python build.py --test-only
 ```
 
-Project tests and binary validators are in `tests/`. `--all` also tests packaging and installation, and runs packaged PowerPC tests when Unicorn is available. The build reports when those optional tests are skipped. Automated tests do not replace gameplay QC.
+Project tests and binary validators are in `tests/`. A full build also checks packaging, reconstructs the patched executable, and runs packaged PowerPC tests when Unicorn is available. The build reports when those optional tests are skipped. Automated tests do not replace gameplay QC.
 
 ### Installing a Local Build
 
@@ -334,8 +312,6 @@ python install.py
 ```
 
 The installer copies the latest local build into Dolphin's Riivolution directory and disables older versions of this mod.
-
-It finds builds from their metadata in `dist/`, so a normal XML-only build can be installed without a QC entry or release ZIP.
 
 To choose a different destination:
 
@@ -352,7 +328,6 @@ Use `--dry-run` to preview the installation, or `--package` to choose a specific
 Start the local QC portal from the repository root:
 
 ```bash
-python build.py --qc
 node qc/server.js
 ```
 

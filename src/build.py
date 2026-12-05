@@ -1,9 +1,10 @@
 """Build the RUUE01 Riivolution DOL overlay payload. No game data bundled."""
 from pathlib import Path
-import argparse, subprocess, struct, tempfile
+import argparse, subprocess, struct, tempfile, shutil, hashlib
 ROOT = Path(__file__).resolve().parent
 PAYLOAD_BASE = 0x80766000
 from build_overlay import SIDECAR_CODE
+from regional_build import overlay_base, profile, matches_image, digest_id
 # The first block exports four relative offsets from the linked ELF.
 SIDECAR_CALLS = {
     'save_all': (0,),
@@ -24,32 +25,35 @@ HOOKS = [("menu",0x8015e498,0x80010114), ("dispatch",0x800ce910,0x38000001), ("m
 HOOKS.append(("menu_available",0x8017faf4,0x9421fff0))
 HOOKS.append(("furniture_task",0x800a2f7c,0x9421ffe0))
 HOOKS.append(HOOKS.pop(next(i for i,h in enumerate(HOOKS) if h[0]=='draw')))
-def validate_dol(path):
-    """Check the supported DOL's original instruction at every hook address."""
-    b=Path(path).read_bytes()
-    u=lambda p:struct.unpack_from('>I',b,p)[0]
-    for name,addr,want in HOOKS:
-        for i in range(7):
-            o,v,s=u(4*i),u(0x48+4*i),u(0x90+4*i)
-            if v<=addr and addr+4<=v+s:
-                got=u(o+addr-v)
-                if got!=want: raise ValueError(f'{name}: {addr:08X}: {got:08X} != {want:08X}')
-                break
-        else: raise ValueError(f'No DOL text section for {name}')
-def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='readelf'):
+def validate_dol(path, layout):
+    """Optional reference check for the selected build region."""
+    from regional_layout import resolve_layout
+    image = Path(path).read_bytes()
+    if not matches_image(image,layout) or resolve_layout(image) != layout['targets']:
+        raise ValueError('Reference DOL does not match selected region')
+
+def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='readelf', layout=None):
     """Compile hooks, link the position-independent overlay, and pack hook records."""
-    out=bytearray(); block_address=PAYLOAD_BASE; exports=[]
+    layout = layout or profile("RUUE01")
+    out=bytearray(); block_address=overlay_base(layout) if layout else PAYLOAD_BASE; exports=[]
     with tempfile.TemporaryDirectory() as d:
+        from regional_build import prepare_sources
+        inputs = Path(d) / "inputs"
+        inputs.mkdir()
+        for file in ROOT.iterdir():
+            if file.suffix in (".c", ".h", ".s", ".inc", ".ld"):
+                shutil.copyfile(file, inputs / file.name)
+        prepare_sources(inputs, layout)
         for name,addr,_ in HOOKS:
-            if name == 'save_town': block_address = SIDECAR_CODE
-            if name == 'draw': block_address = 0x80810000
+            if name == 'save_town': block_address = SIDECAR_CODE + layout.get("private_shift", 0)
+            if name == 'draw': block_address = 0x80810000 + layout.get("private_shift", 0)
             asm_name = 'assess_item' if name.startswith('rating_') else name
             obj=Path(d)/(name+'.o'); raw=Path(d)/(name+'.bin')
-            subprocess.run([clang,'-target','powerpc-unknown-linux-gnu','-I',str(ROOT),'-c',str(ROOT/(asm_name+'.s')),'-o',str(obj)],check=True)
+            subprocess.run([clang,'-target','powerpc-unknown-linux-gnu','-I',str(inputs),'-c',str(inputs/(asm_name+'.s')),'-o',str(obj)],check=True)
             if name in ('draw', 'save_town'):
                 c_source = 'model.c' if name == 'draw' else 'sidecar.c'
                 helper=Path(d)/(name+'_c.o'); linked=Path(d)/(name+'.elf')
-                subprocess.run([clang,'-target','powerpc-unknown-linux-gnu','-Oz','-ffreestanding','-fno-builtin','-fno-stack-protector','-fno-pic','-fno-jump-tables','-fno-vectorize','-fno-slp-vectorize','-fno-asynchronous-unwind-tables','-fno-unwind-tables','-c',str(ROOT/c_source),'-o',str(helper)],check=True)
+                subprocess.run([clang,*(['-DOF_KOREAN_WORD'] if layout.get('rel_offsets') else []),'-target','powerpc-unknown-linux-gnu','-Oz','-ffreestanding','-fno-builtin','-fno-stack-protector','-fno-pic','-fno-jump-tables','-fno-vectorize','-fno-slp-vectorize','-fno-asynchronous-unwind-tables','-fno-unwind-tables','-c',str(inputs/c_source),'-o',str(helper)],check=True)
                 # Raw relocated payload must not reference absolute linker data.
                 relocs=subprocess.check_output([readelf,'-r',str(helper)],text=True)
                 if 'R_PPC_ADDR' in relocs or 'R_PPC_UADDR' in relocs or 'R_PPC_SDA' in relocs: raise ValueError('Non-position-independent model relocation: '+relocs)
@@ -70,15 +74,17 @@ def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='reade
                     raise ValueError(f'{name}: wrong number of call markers')
                 for pos, target in zip(positions, targets):
                     if target < 4: target = exports[target]
+                    elif layout: target = layout["addresses"][f"{target:08x}"]
                     instr = branch_link(block_address+pos,target)
                     b = b[:pos]+struct.pack('>I',instr)+b[pos+4:]
             if b[-4:]!=bytes(4): raise ValueError(f'{name}: missing hook return slot')
             if len(b)%8:b=b[:-4]+bytes.fromhex('60000000')+b[-4:]
-            out+=struct.pack('>III',addr,_,len(b))+b
+            out+=struct.pack('>III',addr,layout["words"][name] if layout else _,len(b))+b
             block_address+=len(b)
     out+=bytes(12)
     (ROOT/'hooks.bin').write_bytes(out)
+    (ROOT/'payload.target').write_text(digest_id(layout) + ' ' + hashlib.sha256(out).hexdigest())
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('--dol');ap.add_argument('--clang',default='clang');ap.add_argument('--objcopy',default='llvm-objcopy');ap.add_argument('--linker',default='ld.lld');ap.add_argument('--readelf',default='readelf');args=ap.parse_args()
-    if args.dol:validate_dol(args.dol)
-    build(args.clang,args.objcopy,args.linker,args.readelf)
+    ap=argparse.ArgumentParser();ap.add_argument('--dol');ap.add_argument('--clang',default='clang');ap.add_argument('--objcopy',default='llvm-objcopy');ap.add_argument('--linker',default='ld.lld');ap.add_argument('--readelf',default='readelf');ap.add_argument('--region',default='RUUE01');args=ap.parse_args()
+    if args.dol:validate_dol(args.dol,profile(args.region))
+    build(args.clang,args.objcopy,args.linker,args.readelf,profile(args.region))

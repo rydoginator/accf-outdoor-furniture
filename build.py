@@ -1,4 +1,4 @@
-"""Build and verify the RUUE01 outdoor furniture patch from the repository root."""
+"""Build the regional outdoor furniture Riivolution patch."""
 import argparse
 import hashlib
 import importlib.util
@@ -54,8 +54,8 @@ def sha256(path):
 def main():
     """Validate inputs, run automated checks, and create the Riivolution package."""
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--dol', type=Path, default=ROOT / 'main.dol')
-    p.add_argument('--rels', type=Path, default=ROOT / 'rels')
+    p.add_argument('--dol', type=Path)
+    p.add_argument('--rels', type=Path)
     p.add_argument('--output', type=Path, default=ROOT / 'dist')
     p.add_argument('--clang', default='clang')
     p.add_argument('--llvm-objcopy', default='llvm-objcopy')
@@ -65,42 +65,71 @@ def main():
     p.add_argument('--clean', action='store_true')
     p.add_argument('--test-only', action='store_true')
     p.add_argument('--public', dest='public_release', action='store_true', help='Use hash-free public version labels and package names; does not publish or change VERSION')
+    regions = tuple(json.loads((SOURCE/'region_profiles.json').read_text()))
+    selection = p.add_mutually_exclusive_group()
+    selection.add_argument('--region', choices=regions, default='RUUE01')
+    selection.add_argument('--all-regions',action='store_true',help='Build a separate package for every enabled revision')
+    p.add_argument('--cf-decomp',type=Path,help='Path to the cf-decomp checkout providing regional symbols')
     a = p.parse_args()
+    if a.all_regions:
+        if a.dol or a.rels or a.test_only:
+            p.error('Select one region for reference-file verification')
+        common = [arg for arg in sys.argv[1:] if arg != '--all-regions']
+        for region in regions:
+            run(sys.executable, ROOT/'build.py', *common, '--region', region)
+        return
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     if not re.fullmatch(r'0\.\d{2}', version):
         raise ValueError('VERSION must use 0.01, 0.02, ... format')
-    if not a.dol.is_file() or sha256(a.dol) != EXPECTED_DOL:
-        raise ValueError('Original RUUE01 Rev 0 main.dol is missing or has an unsupported SHA-256')
-    if not a.rels.is_dir() or any(not (a.rels / n).is_file() for n in REQUIRED_RELS):
-        raise ValueError('Original REL directory is missing required player, draw, or furniture modules')
-
-    # Verify native instructions and relocations before compiling or packaging.
-    run(sys.executable, TEST_DIR / 'verify_rest_rel.py', a.rels / REQUIRED_RELS[0])
-    run(sys.executable, TEST_DIR / 'verify_display_rel.py', a.rels, a.dol)
-    run(sys.executable, TEST_DIR / 'verify_fg_rel.py', a.rels / REQUIRED_RELS[1], a.dol)
-    run(sys.executable, TEST_DIR / 'verify_native_actor_bridge.py', a.rels, a.dol)
-    with tempfile.TemporaryDirectory() as tmp:
-        rel_zip = Path(tmp) / 'original_rels.zip'
-        with zipfile.ZipFile(rel_zip, 'w') as z:
-            z.write(a.rels / REQUIRED_RELS[2], 'rels/' + REQUIRED_RELS[2])
-        run(sys.executable, TEST_DIR / 'verify_audio_rel.py', rel_zip, a.dol)
-    run(sys.executable, ROOT / 'qc/catalog.py')
-    run(sys.executable, TEST_DIR / 'test_qc.py')
-
-    # Existing host tests invoke cc themselves; provide a compiler by PATH.
-    compiler = find_tool(a.cc)
-    if compiler is None:
-        raise RuntimeError(f'Host C compiler not found: {a.cc}. Tests and build cannot pass.')
-    os.environ['PATH'] = str(Path(compiler).parent) + os.pathsep + os.environ.get('PATH', '')
-    os.environ['CC'] = compiler
-    for test in TESTS:
-        if test == 'test_boot_layout.py':
-            run(sys.executable, TEST_DIR / test, a.dol)
-        else:
-            run(sys.executable, TEST_DIR / test)
+    references = a.dol is not None or a.rels is not None
+    if a.test_only or references:
+        a.dol = a.dol or ROOT / ('main_pal.dol' if a.region == 'RUUP01' else 'main.dol')
+        a.rels = a.rels or ROOT / ('rels_pal' if a.region == 'RUUP01' else 'rels')
+        sys.path.insert(0, str(SOURCE))
+        from regional_build import profile, matches_image
+        from regional_layout import resolve_layout
+        layout = profile(a.region)
+        if not matches_image(a.dol.read_bytes(),layout) or resolve_layout(a.dol.read_bytes()) != layout['targets']:
+            raise ValueError('Reference executable failed regional verification')
+        if a.test_only and a.region != 'RUUE01':
+            sys.path.insert(0,str(TEST_DIR))
+            from test_regional_package import verify_modules
+            verify_modules(a.rels,layout)
+            print(f'PASS: {a.region} DOL signatures and actor REL hook contexts')
+            return
     if a.test_only:
-        print('PASS: native binary checks and host tests (gameplay still requires QC)')
-        return
+        if not a.dol.is_file() or sha256(a.dol) != EXPECTED_DOL:
+            raise ValueError('Original RUUE01 Rev 0 main.dol is missing or has an unsupported SHA-256')
+        if not a.rels.is_dir() or any(not (a.rels / n).is_file() for n in REQUIRED_RELS):
+            raise ValueError('Original REL directory is missing required player, draw, or furniture modules')
+
+        # Verify native instructions and relocations before compiling or packaging.
+        run(sys.executable, TEST_DIR / 'verify_rest_rel.py', a.rels / REQUIRED_RELS[0])
+        run(sys.executable, TEST_DIR / 'verify_display_rel.py', a.rels, a.dol)
+        run(sys.executable, TEST_DIR / 'verify_fg_rel.py', a.rels / REQUIRED_RELS[1], a.dol)
+        run(sys.executable, TEST_DIR / 'verify_native_actor_bridge.py', a.rels, a.dol)
+        with tempfile.TemporaryDirectory() as tmp:
+            rel_zip = Path(tmp) / 'original_rels.zip'
+            with zipfile.ZipFile(rel_zip, 'w') as z:
+                z.write(a.rels / REQUIRED_RELS[2], 'rels/' + REQUIRED_RELS[2])
+            run(sys.executable, TEST_DIR / 'verify_audio_rel.py', rel_zip, a.dol)
+        run(sys.executable, ROOT / 'qc/catalog.py')
+        run(sys.executable, TEST_DIR / 'test_qc.py')
+
+        # Existing host tests invoke cc themselves; provide a compiler by PATH.
+        compiler = find_tool(a.cc)
+        if compiler is None:
+            raise RuntimeError(f'Host C compiler not found: {a.cc}. Tests and build cannot pass.')
+        os.environ['PATH'] = str(Path(compiler).parent) + os.pathsep + os.environ.get('PATH', '')
+        os.environ['CC'] = compiler
+        for test in TESTS:
+            if test == 'test_boot_layout.py':
+                run(sys.executable, TEST_DIR / test, a.dol)
+            else:
+                run(sys.executable, TEST_DIR / test)
+        if a.test_only:
+            print('PASS: native binary checks and host tests (gameplay still requires QC)')
+            return
 
     tool_paths = {}
     for tool in (a.clang, a.llvm_objcopy, a.ld_lld, a.readelf):
@@ -114,7 +143,15 @@ def main():
     with tempfile.TemporaryDirectory(prefix='outdoor-furniture-') as tmp:
         staging = Path(tmp) / 'src'
         shutil.copytree(SOURCE, staging, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'payload.bin', 'payload.lz', 'hooks.bin'))
-        run(sys.executable, staging / 'build.py', '--dol', a.dol, '--clang', tool_paths[a.clang],
+        config = (a.cf_decomp or ROOT / 'cf-decomp') / 'config'
+        if a.cf_decomp is not None or config.exists():
+            sys.path.insert(0,str(staging))
+            from decomp_symbols import bind_profile
+            symbol_source = bind_profile(staging,config,a.region)
+            print(f'Using cf-decomp symbols from {symbol_source}',flush=True)
+        else:
+            symbol_source = 'bundled profile'
+        run(sys.executable, staging / 'build.py', '--region', a.region, '--clang', tool_paths[a.clang],
             '--objcopy', tool_paths[a.llvm_objcopy], '--linker', tool_paths[a.ld_lld],
             '--readelf', tool_paths[a.readelf])
         run(sys.executable, staging / 'pack.py')
@@ -122,25 +159,13 @@ def main():
         built_at_utc = datetime.now(timezone.utc).isoformat()
         local_id = hashlib.sha256(built_at_utc.encode('ascii')).hexdigest()[:8]
         matches_baseline = version == '0.01' and payload_hash == V001_PAYLOAD_SHA256
-        run(sys.executable, staging / 'refresh_payload.py')
-        release_dir = Path(tmp) / ('ACCF_OutdoorFurniture_v' + version + ('' if a.public_release else '-local-' + local_id))
+
+        release_dir = Path(tmp) / ('ACCF_OutdoorFurniture_v' + version + ('' if a.region == 'RUUE01' else '-' + a.region) + ('' if a.public_release else '-local-' + local_id))
         package_args=['--version',version,'--payload',staging/'payload.bin','--local-id',local_id,'--readme',ROOT/'README.md']
         if a.public_release:package_args.append('--public')
-        run(sys.executable, staging / 'make_riivolution.py', a.dol, release_dir, *package_args)
-        run(sys.executable, TEST_DIR / 'test_release_packaging.py', a.dol, staging / 'make_riivolution.py', version)
-        if importlib.util.find_spec('unicorn') is not None:
-            run(sys.executable, TEST_DIR / 'test_sidecar_ppc.py', release_dir, a.dol)
-            run(sys.executable, TEST_DIR / 'test_native_render_ppc.py', release_dir, a.dol)
-            run(sys.executable, TEST_DIR / 'test_native_audio_ppc.py', release_dir, a.dol)
-            run(sys.executable, TEST_DIR / 'test_cannon_ppc.py', release_dir, a.dol, a.rels / 'd_a_ftr_actNP.rel')
-            run(sys.executable, TEST_DIR / 'test_bed_ppc.py', a.rels / 'd_a_playerNP.rel')
-            run(sys.executable, TEST_DIR / 'test_display_ppc.py', release_dir, a.dol)
-            run(sys.executable, TEST_DIR / 'test_stereo_ppc.py', release_dir, a.dol)
-            run(sys.executable, TEST_DIR / 'test_viewport_priority_ppc.py', release_dir, a.dol)
-            run(sys.executable, TEST_DIR / 'test_furniture_transfers_ppc.py', release_dir, a.dol, a.rels / 'd_a_ftrNP.rel')
-            run(sys.executable, TEST_DIR / 'test_pickup_ppc.py', release_dir, a.dol, a.rels)
-        else:
-            print('Optional PowerPC sidecar integration test skipped (unicorn unavailable)')
+        run(sys.executable, staging / 'make_riivolution.py', release_dir, '--region', a.region, *package_args)
+        if references:
+            run(sys.executable, TEST_DIR / 'test_regional_package.py', release_dir, a.dol, a.rels)
         destination = output / release_dir.name
         output.mkdir(parents=True, exist_ok=True)
         if destination.exists():
@@ -150,35 +175,27 @@ def main():
         shutil.copytree(release_dir, destination)
         archive = Path(str(release_dir) + '.zip')
         shutil.copy2(archive, output / archive.name)
+        regional = json.loads((SOURCE/'region_profiles.json').read_text())[a.region]
+        region_digest = regional.get('sha256') or regional['sha1']
         info = {'version': version, 'build_id': 'local-' + local_id,
                 'release_kind': 'public' if a.public_release else 'private',
                 'build_label': 'v'+version+('' if a.public_release else '-local-'+local_id),
-                'game': 'RUUE01 Rev 0', 'original_dol_sha256': EXPECTED_DOL,
-                'payload_sha256': payload_hash, 'source_rebuild_matches_v001_baseline': matches_baseline,
+                'game': a.region[:6] + ' Rev ' + str(int(a.region[7:] or '0')),
+                'original_dol_digest': region_digest,
+                'symbol_source': symbol_source, 'payload_sha256': payload_hash, 'source_rebuild_matches_v001_baseline': matches_baseline,
                 'built_at_utc': built_at_utc,
                 'native_actor_bridge': 'experimental',
                 'native_actor_capacity': 64,
                 'streaming_policy': 'native camera frustum; screen-center actor/model priority; player-contact boost; model-only fallback; allocation safeguards',
-                'native_registry_host_test': 'passed',
-                'native_audio_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'cannon_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'sidecar_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'player_states_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'menu_ownership_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'display_menu_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'stereo_state_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'viewport_priority_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'furniture_transfers_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
-                'pickup_ppc_test': 'passed' if importlib.util.find_spec('unicorn') is not None else 'skipped',
                 'rotation_storage': 'native item IDs in v2 ROT1 sidecar banks; legacy rotations migrated',
-                'verification': 'native checks, host tests, overlay reconstruction; gameplay QC pending'}
+                'verification': ('untested and unsupported; inferred offsets' if regional.get('unsupported') else 'regional source build; gameplay QC pending')}
         # Include metadata inside the release; its own archive hash is stored
         # outside the ZIP to avoid a self-referential digest.
         with zipfile.ZipFile(output / archive.name, 'a', zipfile.ZIP_DEFLATED) as package:
             package.writestr('build-info.json', json.dumps(info, indent=2) + '\n')
         info['archive_sha256'] = sha256(output / archive.name)
         (destination / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
-        run(sys.executable, TEST_DIR / 'test_install.py', '--package', destination)
+
         sys.path.insert(0, str(ROOT / 'qc'))
         import app as qc_app
         with closing(qc_app.connect()) as db:

@@ -1,3 +1,5 @@
+#include "region_rel.h"
+#include "regional_calls.h"
 /* Outdoor native actors retain fManager ownership. The existing outdoor
  * adapter owns field transactions and collision while this bridge owns the
  * native actor's model, animation controllers, positional sounds and effects. */
@@ -7,7 +9,7 @@
 #define BWORD(p,n) (*(unsigned *)((unsigned)(p)+(n)))
 #define BHALF(p,n) (*(unsigned short *)((unsigned)(p)+(n)))
 #define BBYTE(p,n) (*(unsigned char *)((unsigned)(p)+(n)))
-#define BCALL(a,t) ((t)(a))
+#define BCALL(a,t) ((t)(OF_NATIVE(a)))
 #define BRIDGE_CODE 0x80800240u
 #define BRIDGE_TRAMPOLINES 0x8080d000u
 typedef struct {
@@ -35,7 +37,7 @@ static unsigned bridge_rel(unsigned id,unsigned size) {
     for(unsigned p=BWORD(0x800030c8,0),i=0;p>=0x80004000&&p<0x81800000&&i<256;p=BWORD(p,4),++i) {
         if(BWORD(p,0)!=id) continue;
         unsigned sections=BWORD(p,0x10);
-        if(BWORD(sections,12)==size) return BWORD(sections,8)&~3u;
+        if(BWORD(sections,12)==size && of_rel_layout(id,BWORD(sections,8)&~3u,size)) return BWORD(sections,8)&~3u;
     }
     return 0;
 }
@@ -176,24 +178,61 @@ static int bridge_install(void) {
         if(BWORD(module,0)==115) {
             BRIDGE->record_bank=(BWORD(BWORD(module,0x10),48)&~3u)+0x20;break;
         }
+    /* Resolve the complete patch set before the first write. */
+    unsigned actor_3ddc=of_rel_site(actor,0x91cc,28,0x93a10024u,0x93810020u,0x7c7c1b78u);
+    if(!actor_3ddc)return 0;
+    unsigned actor_7d4=of_rel_site(actor,0x91cc,8,0x90010024u,0x93e1001cu,0x3be00001u);
+    if(!actor_7d4)return 0;
+    unsigned actor_91c=of_rel_site(actor,0x91cc,20,0x93a10024u,0x7c7d1b78u,0x81830060u);
+    if(!actor_91c)return 0;
+    unsigned actor_52e4=of_rel_site(actor,0x91cc,4,0x7c0802a6u,0x900100e4u,0x396100e0u);
+    if(!actor_52e4)return 0;
+    unsigned actor_5598=of_rel_site(actor,0x91cc,20,0x81830060u,0x7c761b78u,0x7c972378u);
+    if(!actor_5598)return 0;
+    unsigned actor_46cc=of_rel_site(actor,0x91cc,12,0x93e1003cu,0x93c10038u,0x7c7e1b78u);
+    if(!actor_46cc)return 0;
+    unsigned actor_4798=of_rel_site(actor,0x91cc,32,0x93c10028u,0x7c7e1b78u,0x386303b0u);
+    if(!actor_4798)return 0;
+    unsigned actor_4870=of_rel_site(actor,0x91cc,36,0x2c030000u,0x40820038u,0x819f0060u);
+    if(!actor_4870)return 0;
+    unsigned actor_33cc=of_rel_site(actor,0x91cc,56,0x819f0060u,0x7fe3fb78u,0x818c022cu);
+    if(!actor_33cc)return 0;
+    unsigned actor_335c=of_rel_site(actor,0x91cc,12,0x93e1000cu,0x7c7f1b78u,0x8003088cu);
+    if(!actor_335c)return 0;
+    unsigned actor_2214=of_rel_site(actor,0x91cc,4,0x83e1001cu,0x38600001u,0x83c10018u);
+    if(!actor_2214)return 0;
+    unsigned manager_3c0=of_rel_site(manager,0x5694,4,0x7c0802a6u,0x38600000u,0x90010014u);
+    if(!manager_3c0)return 0;
+    unsigned manager_10a0=of_rel_site(manager,0x5694,24,0x93c10018u,0x7c7e1b78u,0x48003d79u);
+    if(!manager_10a0)return 0;
+    unsigned manager_770=of_rel_site(manager,0x5694,4,0x7c0802a6u,0x90010054u,0x39610050u);
+    if(!manager_770)return 0;
+    unsigned manager_a20=of_rel_site(manager,0x5694,44,0x2c030000u,0x408200e0u,0x38600000u);
+    if(!manager_a20)return 0;
+    unsigned manager_3d30=of_rel_site(manager,0x5694,4,0x7c0802a6u,0x90010024u,0x39610020u);
+    if(!manager_3d30)return 0;
+    unsigned manager_33f8=of_rel_site(manager,0x5694,8,0x7c852378u,0x2c060000u,0x4d820020u);
+    if(!manager_33f8)return 0;
+    unsigned specialized_d18c=of_rel_site(specialized,0x19588,4,0x2c030000u,0x4082001cu,0x7fc3f378u);
+    if(!specialized_d18c)return 0;
     for(unsigned phase=0;phase<2;++phase) {
     BRIDGE->patch_commit=phase;
     int ok=1;
-    ok&=bridge_patch(manager+0x3c0,0,0x9421fff0);
-    ok&=bridge_patch(manager+0x10a0,1,0x9421ffe0);
-    ok&=bridge_patch(manager+0x770,2,0x9421ffb0);
-    ok&=bridge_patch(manager+0xa20,3,0x9421ff70);
-    ok&=bridge_patch(manager+0x3d30,4,0x9421ffe0);
-    ok&=bridge_patch(actor+0x3ddc,5,0x9421ffd0);
-    ok&=bridge_patch(actor+0x7d4,6,0x9421ffe0);
-    ok&=bridge_patch(actor+0x91c,7,0x9421ffd0);
-    ok&=bridge_patch(actor+0x52e4,8,0x9421ff20);
-    ok&=bridge_patch(actor+0x5598,9,0x9421ff70);
-    ok&=bridge_patch(actor+0x46cc,10,0x9421ffc0);
-    ok&=bridge_patch(actor+0x4798,11,0x9421ffd0);
-    ok&=bridge_patch(actor+0x4870,12,0x9421fff0);
-    ok&=bridge_patch(actor+0x33cc,13,0x9421ffd0);
-    ok&=bridge_patch(actor+0x335c,30,0x9421fff0);
+    ok&=bridge_patch(manager_3c0,0,0x9421fff0);
+    ok&=bridge_patch(manager_10a0,1,0x9421ffe0);
+    ok&=bridge_patch(manager_770,2,0x9421ffb0);
+    ok&=bridge_patch(manager_a20,3,0x9421ff70);
+    ok&=bridge_patch(manager_3d30,4,0x9421ffe0);
+    ok&=bridge_patch(actor_3ddc,5,0x9421ffd0);
+    ok&=bridge_patch(actor_7d4,6,0x9421ffe0);
+    ok&=bridge_patch(actor_91c,7,0x9421ffd0);
+    ok&=bridge_patch(actor_52e4,8,0x9421ff20);
+    ok&=bridge_patch(actor_5598,9,0x9421ff70);
+    ok&=bridge_patch(actor_46cc,10,0x9421ffc0);
+    ok&=bridge_patch(actor_4798,11,0x9421ffd0);
+    ok&=bridge_patch(actor_4870,12,0x9421fff0);
+    ok&=bridge_patch(actor_33cc,13,0x9421ffd0);
+    ok&=bridge_patch(actor_335c,30,0x9421fff0);
     ok&=bridge_patch(0x800a9bf0,15,0x9421ffd0);
     ok&=bridge_patch(0x801067b4,22,0x9421ffe0);
     ok&=bridge_patch(0x80106678,23,0xa0040000);
@@ -202,8 +241,8 @@ static int bridge_install(void) {
     ok&=bridge_patch(0x8026bbd4,34,0x9421ffb0);
     ok&=bridge_patch(0x801cee24,35,0x9421ff50);
     ok&=bridge_patch(0x800a9a28,37,0x9421ffd0);
-    ok&=bridge_call_patch(specialized+0xd18c,39,0x80073158);
-    ok&=bridge_call_patch(actor+0x2214,44,manager+0x33f8);
+    ok&=bridge_call_patch(specialized_d18c,39,0x80073158);
+    ok&=bridge_call_patch(actor_2214,44,manager_33f8);
     if(!ok) {BRIDGE->failure=1;return 0;}
     }
     bridge_capacity_calls(0,0x800a90fc,0x800a93bc);

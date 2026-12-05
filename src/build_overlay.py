@@ -17,38 +17,40 @@ def branch(a,b,lk=0):
     if d%4 or not -(1<<25)<=d<(1<<25):raise ValueError(f'PPC branch out of range {a:08X}->{b:08X}')
     return 0x48000000|(d&0x03fffffc)|lk
 
-def build(src,payload=None):
-    """Reconstruct the supported DOL with validated hooks and the overlay section."""
-    b=bytearray(src)
-    if hashlib.sha256(b).hexdigest()!=ORIG_SHA256:
-        raise ValueError('The DOL is not byte-identical to the RUUE01 Rev 0 main.dol used to build this patch. Do not patch another revision or a previously modified DOL.')
-    u=lambda p:struct.unpack_from('>I',b,p)[0]
-    def put(p,v):struct.pack_into('>I',b,p,v)
-    def sections():return [(i,u(i*4),u(0x48+i*4),u(0x90+i*4)) for i in range(18) if u(0x90+i*4)]
-    def offset(a):
-        for i,o,v,n in sections():
-            if v<=a and a+4<=v+n:return o+a-v
-        raise ValueError(f'Unmapped DOL instruction: {a:08X}')
-    def check(a,w):
-        got=u(offset(a))
-        if got!=w:raise ValueError(f'{a:08X}: expected {w:08X}, got {got:08X}')
-    raw=zlib.decompress(base64.b85decode(PAYLOAD)) if payload is None else payload
+def overlay_writes(layout, raw):
+    from regional_build import overlay_base
+    from build import HOOKS
+    base = overlay_base(layout)
+    shift = layout.get('private_shift', 0)
+    sidecar = SIDECAR_CODE + shift
+    table_addr = 0x80770e00 + shift
+    sound_heap = 0x807711a0 + shift
+    limit_addr = 0x80820000 + shift
+    resolved = layout['targets']
+    names = {address: name for name, address, _ in HOOKS}
     stage=bytearray();hooks=[];pos=0;split_layout=False
     while True:
         a,w,n=struct.unpack_from('>III',raw,pos);pos+=12
         if a==0:break
-        check(a,w)
+        hook_name = names[a]
+        a = resolved[hook_name]
+        if w != layout["words"][hook_name]: raise ValueError(f"Unexpected original instruction for {hook_name}")
         code=bytearray(raw[pos:pos+n]);pos+=n
         assert n%8==0 and code[-4:]==bytes(4)
-        if a == 0x800d3314:
+        if hook_name == 'save_town':
             # Keep all audio buffers and the existing state layout intact.
-            if BASE+len(stage)>0x807711a0: raise ValueError('Gameplay code overlaps sound heap')
-            stage.extend(bytes(SIDECAR_CODE-BASE-len(stage)))
+            if base+len(stage)>sound_heap: raise ValueError('Gameplay code overlaps sound heap')
+            table = b''.join(struct.pack('>I', resolved[key]) for key in sorted(resolved) if key.startswith('call_'))
+            if base + len(stage) > table_addr or table_addr + len(table) > sound_heap:
+                raise ValueError('Native call table overlaps gameplay code or sound heap')
+            stage.extend(bytes(table_addr - base - len(stage)))
+            stage.extend(table)
+            stage.extend(bytes(sidecar-base-len(stage)))
             split_layout=True
-        if a==0x80247320 and split_layout:
-            if BASE+len(stage)>0x80808000: raise ValueError('Native bridge overlaps its state')
-            stage.extend(bytes(0x80810000-BASE-len(stage)))
-        target=BASE+len(stage)
+        if hook_name == 'draw' and split_layout:
+            if base+len(stage)>(0x80808000 + shift): raise ValueError('Native bridge overlaps its state')
+            stage.extend(bytes((0x80810000 + shift)-base-len(stage)))
+        target=base+len(stage)
         struct.pack_into('>I',code,n-4,branch(target+n-4,a+4))
         hooks.append((a,w,branch(a,target)))
         stage+=code
@@ -57,37 +59,79 @@ def build(src,payload=None):
     # arena floor at 0x80765A40 (or 0x80763A40 in debug configurations).
     # Reserve the extra executable section before OSInit clears the arena.
     # Hook only the initial OSSetMEM1ArenaLo call, not all later arena setters.
-    guard=BASE+len(stage)
+    guard=base+len(stage)
     # Persistent sound archive backing, zero-filled in the new DOL section.
-    if guard < SIDECAR_CODE:  # baseline layout
-        assert guard+24 <= 0x807711a0
-        end=0x807fff00
+    if guard < sidecar:  # baseline layout
+        assert guard+24 <= sound_heap
+        end=(0x807fff00 + shift)
     else:
         end=(guard+24+31)&~31
-        if end > 0x80820000: raise ValueError('Sidecar code exceeds its MEM1 budget')
-    if guard>=SIDECAR_CODE: end=max(end,0x8080e000)
-    stage+=struct.pack('>6I',
+        if end > limit_addr: raise ValueError('Sidecar code exceeds its MEM1 budget')
+    if guard>=sidecar: end=max(end,(0x8080e000 + shift))
+    guarded = 'revision' in layout
+    if guarded:
+        import json
+        from startup_guard import startup_guard
+        entries=json.loads(Path(__file__).with_name('entry_checks.json').read_text())
+        checks=[(resolved[key],value,mask) for key,(value,mask) in entries.items()]
+        # Check the two startup constants before publishing any gameplay branch.
+        for address,value,mask in ((0x8000421c,0x3c200000|(layout['stack']>>16),0xffffffff),
+                                   (0x80004220,0x60210000|(layout['stack']&65535),0xffffffff)):
+            checks.append((address,value,mask))
+        def render(limit):
+            return startup_guard(guard,checks,hooks,resolved['arena_set'],limit)
+        end=(guard+len(render(0))+31)&~31
+        if end>limit_addr:raise ValueError('Startup guard exceeds reserved MEM1 capacity')
+        stage+=render(end)
+    else:
+        stage+=struct.pack('>6I',
         0x3c800000|((end>>16)&0xffff),  # lis r4,end@h
         0x60840000|(end&0xffff),       # ori r4,r4,end@l
         0x7c032040,                    # cmplw r3,r4
         0x40800008,                    # bge +8
         0x7c832378,                    # mr r3,r4
-        branch(guard+20,ARENA_SET))    # tail call, preserve original LR
-    stage+=bytes(end-BASE-len(stage))
-    assert end==BASE+len(stage)
-    assert BASE>=0x80765a40 and end<=0x80820000
-    for _,_,v,n in sections():
-        if max(BASE,v)<min(end,v+n):raise ValueError('Stage overlaps existing DOL section')
-    bv,bn=u(0xd8),u(0xdc)
-    if max(BASE,bv)<min(end,bv+bn):raise ValueError('Stage overlaps BSS')
-    check(ARENA_CALL,ARENA_ORIG)
-    put(offset(ARENA_CALL),branch(ARENA_CALL,guard,1))
-    # Use an unused DOL text-section header. Preserve all original addresses.
-    i=next(i for i in range(7) if not u(0x90+4*i))
-    fileoff=(len(b)+31)&~31;b+=bytes(fileoff-len(b));b+=stage
-    put(4*i,fileoff);put(0x48+4*i,BASE);put(0x90+4*i,len(stage))
-    for a,w,new in hooks:put(offset(a),new)
-    return bytes(b),BASE,end
+        branch(guard+20,resolved["arena_set"]))    # tail call, preserve original LR
+    stage+=bytes(end-base-len(stage))
+    assert end==base+len(stage)
+    assert end<=limit_addr
+    sections = layout['sections']
+    def offset(address):
+        for pos, addr, size in sections[:7]:
+            if addr <= address <= addr + size - 4:
+                return pos + address - addr
+        raise ValueError(f'Unmapped hook {address:08x}')
+
+    slot = next(i for i, (_, _, size) in enumerate(sections[:7]) if not size)
+    length = layout['size']
+    aligned = (length + 31) & ~31
+    words = {4*slot: aligned, 72+4*slot: base, 144+4*slot: len(stage)}
+    call = resolved['arena_call']
+    if branch(call,resolved['arena_set'],1) != layout['words']['arena_call']:
+        raise ValueError('Arena setter cross-reference mismatch')
+    words[offset(call)] = branch(call,guard,1)
+    for address, original, replacement in ([] if guarded else hooks):
+        words[offset(address)] = replacement
+    writes = {pos: struct.pack('>I',word) for pos,word in words.items()}
+    writes[length] = bytes(aligned-length) + stage
+    return writes, base, end
+
+
+def build(src,payload=None):
+    from regional_build import profile, revisions, matches_image
+    from regional_layout import resolve_layout
+    digest = hashlib.sha256(src).hexdigest()
+    layouts = (profile(disc) for disc in revisions())
+    layout = next((entry for entry in layouts if matches_image(src,entry)),None)
+    if layout is None or resolve_layout(src)!=layout['targets']:
+        raise ValueError('Unsupported DOL or unexpected instruction signatures')
+    if payload is None and digest != ORIG_SHA256:
+        raise ValueError('Embedded baseline payload requires RUUE01 Rev 0')
+    raw = zlib.decompress(base64.b85decode(PAYLOAD)) if payload is None else payload
+    writes,base,end = overlay_writes(layout,raw)
+    result = bytearray(src)
+    for pos,data in writes.items():
+        result[pos:pos+len(data)] = data
+    return bytes(result),base,end
 
 def main():
     """Write a new patched DOL path; never overwrite the supplied original."""

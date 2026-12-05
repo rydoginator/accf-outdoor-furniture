@@ -17,7 +17,11 @@ option=ET.parse(xml).find('./options/section/option')
 if info.get('release_kind')=='public':
     assert option.get('name')=='Outdoor Furniture v'+info['version']
     assert xml.name=='OutdoorFurnitureV'+info['version']+'.xml'
-    assert args.package.name=='ACCF_OutdoorFurniture_v'+info['version']
+    region = ET.parse(xml).find('id').get('game')+'01'
+    revision=int(ET.parse(xml).find('id').get('version'))
+    if revision: region+=f'_{revision:02d}'
+    suffix = '' if region=='RUUE01' else '-'+region
+    assert args.package.name=='ACCF_OutdoorFurniture_v'+info['version']+suffix
     assert info['build_id'].removeprefix('local-') not in (args.package/'README.txt').read_text(encoding='utf-8')
 else:assert info['build_id'].removeprefix('local-') in option.get('name')
 with tempfile.TemporaryDirectory() as temp:

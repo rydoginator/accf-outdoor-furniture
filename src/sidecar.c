@@ -1,3 +1,4 @@
+#include "regional_calls.h"
 /* RUUE01 Rev 0. The save worker owns the transaction. All NAND data
  * addresses and splice boundaries must be 32-byte aligned. */
 #include "sidecar_layout.h"
@@ -7,7 +8,7 @@ static int bridge_rotation_restore(const Bank*);
 static void bridge_transfer_clear(void);
 #include "native_behaviors.h"
 
-#define CALL(address, type) ((type)(address))
+#define CALL(address, type) ((type)(OF_NATIVE(address)))
 #define RAW() CALL(0x8010dc3c, unsigned char *(*)(void))()
 #define NREAD CALL(0x800d332c, FileIO)
 typedef int (*FileIO)(const char *, unsigned, void *, unsigned);

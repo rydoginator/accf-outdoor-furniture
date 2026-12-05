@@ -98,9 +98,9 @@ def main(rels, dol):
     bridge = (SOURCE / 'native_bridge.c').read_text()
     bases = {'actor': (actor, actor_text), 'manager': (manager, manager_text)}
     rel_hooks = re.findall(
-            r'bridge_patch\(\s*(actor|manager)\s*\+\s*(0x[0-9a-f]+)\s*,\s*\d+\s*,\s*(0x[0-9a-f]+)\s*\)', bridge)
+            r'bridge_patch\(\s*(actor|manager)_([0-9a-f]+)\s*,\s*\d+\s*,\s*(0x[0-9a-f]+)\s*\)', bridge)
     assert len(rel_hooks)==15, 'All REL hook guards must be verified'
-    assert re.findall(r'bridge_call_patch\(specialized\+(0x[0-9a-f]+),39,(0x[0-9a-f]+)\)',bridge)==[('0xd18c','0x80073158')]
+    assert 'bridge_call_patch(specialized_d18c,39,0x80073158)' in bridge
     assert word(specialized,specialized_text+0xd104)==0x7c7e1b78, 'cannon this is r30; r31 is node ID'
     imports={}
     for at in range(word(specialized,0x28),word(specialized,0x28)+word(specialized,0x2c),8):
