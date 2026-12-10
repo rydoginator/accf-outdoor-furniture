@@ -20,7 +20,12 @@ typedef int (*FileIO)(const char *, unsigned, void *, unsigned);
 #define OK 1
 #define MISSING 4
 #define ERROR 6
-
+#define NAND_OK 0
+#define NAND_INVALID (-8)
+#define NAND_NOEXISTS (-12)
+#define NAND_MAXDEPTH (-15)
+#define NAND_MAXPATH (-16)
+#define SIDECAR_NAME_BYTES 12u /* 11 characters plus NUL */
 static unsigned crc(const void *data, unsigned size) {
     return CALL(0x802a98fc, unsigned (*)(const void *,unsigned,unsigned,unsigned))
         (data,size,~0u,~0u);
@@ -34,24 +39,29 @@ static void temp_free(void *ptr) {
     CALL(0x80440220, void (*)(void *,void *))(*(void **)0x8074f054,ptr);
 }
 static void name(unsigned path[5]) {
+    /* fg_furn.dat: fits the Wii NAND's 12-character basename limit. */
+    path[0]=0x66675f66; path[1]=0x75726e2e; path[2]=0x64617400;
+    path[3]=0; path[4]=0;
+}
+static void legacy_name(unsigned path[5]) {
+    /* fg_furniture.dat: retained solely for migration of existing saves. */
     path[0]=0x66675f66; path[1]=0x75726e69; path[2]=0x74757265;
     path[3]=0x2e646174; path[4]=0;
 }
-/* IOS only moves files between directories with the same basename.
- * Use an ordinary NANDOpen for this private staging file: SimpleSafeOpen
- * copies the basename into a 13-byte buffer, too small for our filename. */
+/* Preserve the existing staged write transaction. IOS moves a file to its
+ * destination directory using the same basename; do not rely on an IOS
+ * rename that changes the legacy basename. */
 static int store_book(const char *path, Book *book) {
-    /* Write a staged image so interruption cannot replace the selected bank. */
     book->header_crc = crc(book,28);
     unsigned stage[6];
     stage[0] = 0x2f746d70; /* /tmp */
     char *staged_path = (char *)stage;
     staged_path[4] = '/';
-    COPY(staged_path+5,path,17); /* filename, including its terminator */
+    COPY(staged_path+5,path,SIDECAR_NAME_BYTES);
     unsigned char info[0x8c] __attribute__((aligned(32)));
     int result = CALL(0x800d2a50,int (*)(const char *))(staged_path);
     if (result != OK) return result;
-    if (CALL(0x803a8a2c,int (*)(const char *,void *,unsigned))(staged_path,info,2) != 0)
+    if (CALL(0x803a8a2c,int (*)(const char *,void *,unsigned))(staged_path,info,2) != NAND_OK)
         return ERROR;
     result = CALL(0x800d2f3c,int (*)(void *,const void *,unsigned))(info,book,sizeof(*book));
     int closed = CALL(0x800d2cac,int (*)(void *))(info);
@@ -61,7 +71,7 @@ static int store_book(const char *path, Book *book) {
     typedef void (*Resolve)(char *,const char *);
     CALL(0x803aa3f8,Resolve)(destination,path);
     int err = CALL(0x803f4e04,int (*)(const char *,const char *))(staged_path,destination);
-    return err == 0 ? OK : ERROR;
+    return err == NAND_OK ? OK : ERROR;
 }
 static int tagged(unsigned short id) {
     return id >= 0x9000 && id <= 0xcfff && (id & 3) == 3;
@@ -78,13 +88,76 @@ void *assessment_item(void *bank, unsigned short *item) {
 static int read_book(const char *path, Book *book) {
     ZERO(book,sizeof(*book));
     int result = NREAD(path,0,book,32);
-    if (result == MISSING) return OK;
+    /* Do not collapse a missing file into a successful read: initialization
+     * and legacy migration must be able to distinguish the two. */
     if (result != OK) return result;
     if (book->magic != FGFD_MAGIC) return ERROR;
     if (book->version != 2 || book->header_size != 32 || book->active > 1) return ERROR;
     if (book->header_crc != crc(book,28)) return ERROR;
     result = NREAD(path,32,book->bank,sizeof(book->bank));
     if (result != OK || crc(book->bank,sizeof(book->bank)) != book->body_crc) return ERROR;
+    return OK;
+}
+
+/* Probe the old basename with the raw, read-only NANDOpen already used by
+ * store_book, not the game's error-translating file worker. A physical Wii
+ * may reject the overlong name rather than report that it does not exist.
+ * Only the legacy probe may interpret these path errors as absence. */
+static int probe_legacy(const char *path) {
+    unsigned char info[0x8c] __attribute__((aligned(32)));
+    int result = CALL(0x803a8a2c,int (*)(const char *,void *,unsigned))(path,info,1);
+    if (result == NAND_NOEXISTS || result == NAND_INVALID ||
+        result == NAND_MAXDEPTH || result == NAND_MAXPATH) return MISSING;
+    if (result != NAND_OK) return ERROR;
+    return CALL(0x800d2cac,int (*)(void *))(info);
+}
+
+/* A complete, checksummed empty book */
+static void init_book(Book *book) {
+    ZERO(book,sizeof(*book));
+    book->magic = FGFD_MAGIC;
+    book->version = 2;
+    book->header_size = 32;
+    book->active = 0;
+    book->body_crc = crc(book->bank,sizeof(book->bank));
+    book->header_crc = crc(book,28);
+}
+
+/* Called by both load and save. The new file always takes precedence;
+ * never overwrite a corrupt or unreadable new file with older data. */
+static int prepare_book(const char *path, Book *book) {
+    int result = read_book(path,book);
+    if (result != MISSING) return result;
+
+    unsigned old[5];
+    legacy_name(old);
+    const char *legacy = (const char *)old;
+    result = probe_legacy(legacy);
+    int migrate = result == OK;
+    if (migrate) {
+        result = read_book(legacy,book);
+        if (result != OK) return result == MISSING ? ERROR : result;
+    } else if (result == MISSING) {
+        init_book(book);
+    } else {
+        return result;
+    }
+
+    /* Keep the source intact until the new file is committed and readable.
+     * Both banks, land identity, rotations and state records are preserved. */
+    result = store_book(path,book);
+    if (result != OK) return result;
+    unsigned header_crc = book->header_crc;
+    unsigned body_crc = book->body_crc;
+    result = read_book(path,book);
+    if (result != OK) return result == MISSING ? ERROR : result;
+    if (book->header_crc != header_crc || book->body_crc != body_crc) return ERROR;
+
+    if (migrate) {
+        /* A failed cleanup must not invalidate an already committed copy.
+         * Future loads use the new file even if the old file remains. */
+        CALL(0x800d2e5c,int (*)(const char *))(legacy);
+    }
     return OK;
 }
 
@@ -158,7 +231,7 @@ int write_furniture_town(const char *path, unsigned offset, unsigned char *raw, 
     unsigned file[5];
     name(file);
     unsigned land = crc(raw+LAND_ID,21);
-    int result = read_book((char *)file,book);
+    int result = prepare_book((char *)file,book);
     if (result == OK) {
         unsigned previous = book->version == 2 && SELECTED >= 1 && SELECTED <= 2 ? SELECTED-1 : book->active;
         Bank *prior = &book->bank[previous];
@@ -206,7 +279,7 @@ int load_furniture_data(void) {
     unsigned path[5];
     name(path);
     unsigned land = crc(raw+LAND_ID,21);
-    int result = read_book((char *)path,book);
+    int result = prepare_book((char *)path,book);
     if (result == OK) {
         unsigned index = select_bank(book,land,disk_crc);
         Bank *bank = &book->bank[index];
@@ -226,15 +299,22 @@ int load_furniture_data(void) {
     return result;
 }
 int delete_furniture_data(void) {
-    /* Remove the sidecar with the game's save deletion transaction. */
+    /* Remove the sidecars with the game's save deletion transaction.
+     * Remove an accessible legacy copy first to prevent later resurrection. */
     bridge_transfer_clear();
     bridge_rotation_clear();
-    unsigned path[5];
+    unsigned path[5], old[5];
     name(path);
+    legacy_name(old);
     SELECTED = 0;
     ZERO(CONFLICTS,CELLS/8);
     ZERO(LIVE_STATES,STATE_BYTES);
-    int result = CALL(0x800d34c4,int (*)(const char *))((char *)path);
+    int result = probe_legacy((const char *)old);
+    if (result == OK) {
+        result = CALL(0x800d2e5c,int (*)(const char *))((char *)old);
+        if (result != OK && result != MISSING) return result;
+    } else if (result != MISSING) return result;
+    result = CALL(0x800d34c4,int (*)(const char *))((char *)path);
     if (result == MISSING) return OK;
     if (result != OK) return result;
     return CALL(0x800d2e5c,int (*)(const char *))((char *)path);
