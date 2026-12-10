@@ -1,4 +1,4 @@
-"""Install the latest local test build into Dolphin's Riivolution directory."""
+"""Install the latest build into Dolphin's Riivolution directory."""
 import argparse
 import hashlib
 import json
@@ -16,20 +16,24 @@ DEFAULT_DEST = Path.home() / 'Documents' / 'Dolphin Emulator' / 'Load' / 'Riivol
 
 
 def sha256(path):
-    """Hash an installed asset before replacing or accepting it."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def latest_package():
-    """Select the newest package recorded by this checkout's build manifest."""
-    manifest = ROOT / 'qc/builds.json'
-    if not manifest.is_file():
-        raise ValueError('No local test build exists. Run python build.py first.')
-    builds = json.loads(manifest.read_text(encoding='utf-8'))
-    if not builds:
-        raise ValueError('No local test build exists. Run python build.py first.')
-    name = max(builds, key=lambda b: b['built_at_utc'])['archive']
-    return ROOT / 'dist' / name.removesuffix('.zip')
+    """Find the newest complete regional package without a QC manifest."""
+    dist = ROOT / 'dist'
+    candidates = []
+    for package in dist.glob('ACCF_OutdoorFurniture_v*'):
+        archive = Path(str(package) + '.zip')
+        if package.is_dir() and archive.is_file() and (package / 'build-info.json').is_file():
+            candidates.append((archive.stat().st_mtime_ns, package.name, package))
+    for _, _, package in sorted(candidates, reverse=True):
+        try:
+            package_files(package)
+        except (OSError, ValueError, KeyError, ET.ParseError):
+            continue
+        return package
+    raise ValueError('No valid regional build exists. Run python build.py first.')
 
 
 def region_key(tree):
@@ -45,13 +49,17 @@ def region_key(tree):
 
 
 def package_files(package):
-    """Validate package metadata and return the XML plus its referenced assets."""
+    """Validate legacy or nightly package metadata, XML and referenced assets."""
     info = json.loads((package / 'build-info.json').read_text(encoding='utf-8'))
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-    if info['version'] != version or not re.fullmatch(r'local-[0-9a-f]{8}', info['build_id']):
+    match = re.fullmatch(r'(local|nightly)-([0-9a-f]{8})', info['build_id'])
+    if info['version'] != version or not match:
         raise ValueError('Package version or build ID is invalid')
-    local_id = info['build_id'].removeprefix('local-')
-    public=info.get('release_kind')=='public'
+    channel, build_id = match.groups()
+    kind = info.get('release_kind')
+    public = kind == 'public'
+    if not public and (channel, kind) not in (('local', 'private'), ('nightly', 'nightly')):
+        raise ValueError('Unexpected build channel')
     manifests = list(package.glob('OutdoorFurnitureV*.xml'))
     if len(manifests) != 1:
         raise ValueError('Expected one Outdoor Furniture manifest per regional package')
@@ -60,7 +68,7 @@ def package_files(package):
     region = region_key(tree)
     if not region:
         raise ValueError('Invalid game or revision in Riivolution manifest')
-    suffix = '' if public else f'-local-{local_id}'
+    suffix = '' if public else f'-{channel}-{build_id}'
     legacy = xml.name == f'OutdoorFurnitureV{version}{suffix}.xml'
     if not legacy and xml.name != f'OutdoorFurnitureV{version}-{region}{suffix}.xml':
         raise ValueError('Manifest filename disagrees with its target or build metadata')
@@ -74,9 +82,10 @@ def package_files(package):
             choices[0].find('./patch') is None or choices[1].find('./patch') is not None):
         raise ValueError('Riivolution must default to its first, Enabled choice and retain the Disabled choice')
     files = []
+    asset_channel = 'local' if public else channel
     for entry in tree.findall('./patch/file'):
         external = entry.get('external', '')
-        if not re.fullmatch(rf'patch/{namespace}_local_{local_id}_(?:[0-9A-F]{{8}}|payload)\.bin', external):
+        if not re.fullmatch(rf'patch/{namespace}_{asset_channel}_{build_id}_(?:[0-9A-F]{{8}}|payload)\.bin', external):
             raise ValueError('Unsafe or unexpected patch path: ' + external)
         source = package / external
         if not source.is_file() or source.resolve().parent != (package / 'patch').resolve():
@@ -116,7 +125,6 @@ def install(package, destination, dry_run=False, backup_dir=None):
     if dry_run:
         print(f'DRY RUN: would install {info["build_id"]} to {final_xml} with {len(files)} patch assets')
         return
-
     patch_dir.mkdir(parents=True, exist_ok=True)
     for source, relative in files:
         installed = target / relative
@@ -124,27 +132,25 @@ def install(package, destination, dry_run=False, backup_dir=None):
             shutil.copy2(source, installed)
         if sha256(installed) != sha256(source):
             raise IOError('Patch copy failed verification: ' + str(installed))
-    # Keep one manifest in Dolphin's nested Riivolution scan directory. The
-    # same option ID in both folders is loaded twice and appears duplicated.
     for scan_root in [target, *duplicate_roots]:
-      for older in scan_root.glob('OutdoorFurnitureV*.xml'):
-        if older == final_xml:
-            continue
-        try:
-            tree = ET.parse(older)
-            option = tree.find('./options/section/option')
-        except ET.ParseError:
-            continue
-        if option is None or not re.fullmatch(r'outdoor_furniture_v[0-9]+(?:_RUU[EJPK]01_[0-9]{2})?', option.get('id', '')):
-            continue
-        if region_key(tree) != region:
-            continue
-        disabled = older.with_name(older.name + '.previous')
-        if disabled.exists():
-            stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-            disabled = older.with_name(older.name + '.' + stamp + '.previous')
-        os.replace(older, disabled)
-        print('Disabled duplicate or previous project XML:', disabled)
+        for older in scan_root.glob('OutdoorFurnitureV*.xml'):
+            if older == final_xml:
+                continue
+            try:
+                tree = ET.parse(older)
+                option = tree.find('./options/section/option')
+            except ET.ParseError:
+                continue
+            if option is None or not re.fullmatch(r'outdoor_furniture_v[0-9]+(?:_RUU[EJPK]01_[0-9]{2})?', option.get('id', '')):
+                continue
+            if region_key(tree) != region:
+                continue
+            disabled = older.with_name(older.name + '.previous')
+            if disabled.exists():
+                stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+                disabled = older.with_name(older.name + '.' + stamp + '.previous')
+            os.replace(older, disabled)
+            print('Disabled duplicate or previous project XML:', disabled)
     if final_xml.exists() and final_xml.read_bytes() != xml.read_bytes():
         backup_dir = backup_dir or ROOT / 'qc/data/install-backups'
         backup_dir.mkdir(parents=True, exist_ok=True)
@@ -166,12 +172,11 @@ def install(package, destination, dry_run=False, backup_dir=None):
     print('Installed', info.get('build_label',info['build_id']), 'at', final_xml)
     label = 'Outdoor Furniture v' + info['version']
     if info.get('release_kind') != 'public':
-        label += ' local'
+        label += ' nightly' if info.get('release_kind') == 'nightly' else ' local'
     print('Use the ' + label + ' option in Dolphin; gameplay QC is pending.')
 
 
 def main():
-    """Parse the optional package, destination, and dry-run arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--destination', type=Path, default=DEFAULT_DEST)
     parser.add_argument('--package', type=Path, default=None)

@@ -1,7 +1,6 @@
 """Build the regional outdoor furniture Riivolution patch."""
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -27,13 +26,11 @@ TESTS = ('test_cache.py', 'test_footprint.py', 'test_motion.py', 'test_state.py'
 
 
 def find_tool(name):
-    """Resolve a tool from the command line, environment, or standard install paths."""
     found = shutil.which(name)
     if found:
         return found
     if os.name == 'nt':
-        roots = [Path('C:/msys64/clang64/bin'), Path('C:/devkitPro/msys2/clang64/bin')]
-        for root in roots:
+        for root in (Path('C:/msys64/clang64/bin'), Path('C:/devkitPro/msys2/clang64/bin')):
             candidate = root / (name if name.lower().endswith('.exe') else name + '.exe')
             if candidate.is_file():
                 return str(candidate)
@@ -41,31 +38,38 @@ def find_tool(name):
 
 
 def run(*args, cwd=None):
-    """Run one build step and stop immediately if it fails."""
     print('+', ' '.join(map(str, args)), flush=True)
     subprocess.run([str(a) for a in args], cwd=cwd, check=True)
 
 
 def sha256(path):
-    """Return the digest used to identify packaged patch bytes."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def pack_public_release(output, version, regions):
-    """Merge just this build's validated manifests and assets into a directly extractable ZIP."""
+def package_name(version, region, public, build_id):
+    region_suffix = '' if region == 'RUUE01' else '-' + region
+    channel_suffix = '' if public else '-nightly-' + build_id
+    return f'ACCF_OutdoorFurniture_v{version}{region_suffix}{channel_suffix}'
+
+
+def pack_all_regions(output, version, regions, public, build_id):
+    """Combine only the requested batch's verified regional packages."""
     from install import package_files, region_key
     import xml.etree.ElementTree as ET
-    archive = output / f'ACCF_OutdoorFurniture_v{version}-all-regions.zip'
+    suffix = '' if public else '-nightly-' + build_id
+    archive = output / f'ACCF_OutdoorFurniture_v{version}{suffix}-all-regions.zip'
     with tempfile.TemporaryDirectory(dir=output) as temp:
         staged = Path(temp) / archive.name
         with zipfile.ZipFile(staged, 'w', zipfile.ZIP_DEFLATED) as release:
             names = set()
             for region in regions:
-                suffix = '' if region == 'RUUE01' else '-' + region
-                package = output / f'ACCF_OutdoorFurniture_v{version}{suffix}'
+                package = output / package_name(version, region, public, build_id)
                 info, xml, assets = package_files(package)
                 target = region if '_' in region else region + '_00'
-                if info.get('release_kind') != 'public' or region_key(ET.parse(xml)) != target:
+                expected_kind = 'public' if public else 'nightly'
+                if (info.get('release_kind') != expected_kind
+                        or info.get('build_id') != ('local-' if public else 'nightly-') + build_id
+                        or region_key(ET.parse(xml)) != target):
                     raise ValueError(f'Unexpected release package for {region}')
                 for source, relative in [(xml, Path(xml.name)), *assets]:
                     name = relative.as_posix()
@@ -75,11 +79,10 @@ def pack_public_release(output, version, regions):
                     release.write(source, name)
             release.write(ROOT / 'README.md', 'README.txt')
         staged.replace(archive)
-    print('Release ZIP:', archive)
+    print('All-regions ZIP:', archive)
 
 
 def main():
-    """Validate inputs, run automated checks, and create the Riivolution package."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dol', type=Path)
     p.add_argument('--rels', type=Path)
@@ -92,24 +95,28 @@ def main():
     p.add_argument('--clean', action='store_true')
     p.add_argument('--test-only', action='store_true')
     p.add_argument('--public', dest='public_release', action='store_true', help='Use hash-free public version labels and package names; does not publish or change VERSION')
+    p.add_argument('--build-id', help=argparse.SUPPRESS)
     regions = tuple(json.loads((SOURCE/'region_profiles.json').read_text()))
     selection = p.add_mutually_exclusive_group()
     selection.add_argument('--region', choices=regions, default='RUUE01')
-    selection.add_argument('--all-regions',action='store_true',help='Build a separate package for every enabled revision')
-    p.add_argument('--cf-decomp',type=Path,help='Path to the cf-decomp checkout providing regional symbols')
+    selection.add_argument('--all-regions', action='store_true', help='Build every enabled revision and a combined ZIP')
+    p.add_argument('--cf-decomp', type=Path, help='Path to the cf-decomp checkout providing regional symbols')
     a = p.parse_args()
-    if a.all_regions:
-        if a.dol or a.rels or a.test_only:
-            p.error('Select one region for reference-file verification')
-        common = [arg for arg in sys.argv[1:] if arg != '--all-regions']
-        for region in regions:
-            run(sys.executable, ROOT/'build.py', *common, '--region', region)
-        if a.public_release:
-            pack_public_release(a.output.resolve(), (ROOT/'VERSION').read_text().strip(), regions)
-        return
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     if not re.fullmatch(r'0\.\d{2}', version):
         raise ValueError('VERSION must use 0.01, 0.02, ... format')
+    built_at_utc = datetime.now(timezone.utc).isoformat()
+    build_id = a.build_id or hashlib.sha256(built_at_utc.encode('ascii')).hexdigest()[:8]
+    if not re.fullmatch(r'[0-9a-f]{8}', build_id):
+        p.error('Build ID must be eight lowercase hex digits')
+    if a.all_regions:
+        if a.dol or a.rels or a.test_only or a.build_id:
+            p.error('Select one region for reference-file verification or an explicit build ID')
+        common = [arg for arg in sys.argv[1:] if arg != '--all-regions']
+        for region in regions:
+            run(sys.executable, ROOT/'build.py', *common, '--region', region, '--build-id', build_id)
+        pack_all_regions(a.output.resolve(), version, regions, a.public_release, build_id)
+        return
     references = a.dol is not None or a.rels is not None
     if a.test_only or references:
         a.dol = a.dol or ROOT / ('main_pal.dol' if a.region == 'RUUP01' else 'main.dol')
@@ -118,12 +125,12 @@ def main():
         from regional_build import profile, matches_image
         from regional_layout import resolve_layout
         layout = profile(a.region)
-        if not matches_image(a.dol.read_bytes(),layout) or resolve_layout(a.dol.read_bytes()) != layout['targets']:
+        if not matches_image(a.dol.read_bytes(), layout) or resolve_layout(a.dol.read_bytes()) != layout['targets']:
             raise ValueError('Reference executable failed regional verification')
         if a.test_only and a.region != 'RUUE01':
-            sys.path.insert(0,str(TEST_DIR))
+            sys.path.insert(0, str(TEST_DIR))
             from test_regional_package import verify_modules
-            verify_modules(a.rels,layout)
+            verify_modules(a.rels, layout)
             print(f'PASS: {a.region} DOL signatures and actor REL hook contexts')
             return
     if a.test_only:
@@ -131,8 +138,6 @@ def main():
             raise ValueError('Original RUUE01 Rev 0 main.dol is missing or has an unsupported SHA-256')
         if not a.rels.is_dir() or any(not (a.rels / n).is_file() for n in REQUIRED_RELS):
             raise ValueError('Original REL directory is missing required player, draw, or furniture modules')
-
-        # Verify native instructions and relocations before compiling or packaging.
         run(sys.executable, TEST_DIR / 'verify_rest_rel.py', a.rels / REQUIRED_RELS[0])
         run(sys.executable, TEST_DIR / 'verify_display_rel.py', a.rels, a.dol)
         run(sys.executable, TEST_DIR / 'verify_fg_rel.py', a.rels / REQUIRED_RELS[1], a.dol)
@@ -144,8 +149,6 @@ def main():
             run(sys.executable, TEST_DIR / 'verify_audio_rel.py', rel_zip, a.dol)
         run(sys.executable, ROOT / 'qc/catalog.py')
         run(sys.executable, TEST_DIR / 'test_qc.py')
-
-        # Existing host tests invoke cc themselves; provide a compiler by PATH.
         compiler = find_tool(a.cc)
         if compiler is None:
             raise RuntimeError(f'Host C compiler not found: {a.cc}. Tests and build cannot pass.')
@@ -156,10 +159,8 @@ def main():
                 run(sys.executable, TEST_DIR / test, a.dol)
             else:
                 run(sys.executable, TEST_DIR / test)
-        if a.test_only:
-            print('PASS: native binary checks and host tests (gameplay still requires QC)')
-            return
-
+        print('PASS: native binary checks and host tests (gameplay still requires QC)')
+        return
     tool_paths = {}
     for tool in (a.clang, a.llvm_objcopy, a.ld_lld, a.readelf):
         resolved = find_tool(tool)
@@ -174,10 +175,10 @@ def main():
         shutil.copytree(SOURCE, staging, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'payload.bin', 'payload.lz', 'hooks.bin'))
         config = (a.cf_decomp or ROOT / 'cf-decomp') / 'config'
         if a.cf_decomp is not None or config.exists():
-            sys.path.insert(0,str(staging))
+            sys.path.insert(0, str(staging))
             from decomp_symbols import bind_profile
-            symbol_source = bind_profile(staging,config,a.region)
-            print(f'Using cf-decomp symbols from {symbol_source}',flush=True)
+            symbol_source = bind_profile(staging, config, a.region)
+            print(f'Using cf-decomp symbols from {symbol_source}', flush=True)
         else:
             symbol_source = 'bundled profile'
         run(sys.executable, staging / 'build.py', '--region', a.region, '--clang', tool_paths[a.clang],
@@ -185,13 +186,11 @@ def main():
             '--readelf', tool_paths[a.readelf])
         run(sys.executable, staging / 'pack.py')
         payload_hash = sha256(staging / 'payload.bin')
-        built_at_utc = datetime.now(timezone.utc).isoformat()
-        local_id = hashlib.sha256(built_at_utc.encode('ascii')).hexdigest()[:8]
         matches_baseline = version == '0.01' and payload_hash == V001_PAYLOAD_SHA256
-
-        release_dir = Path(tmp) / ('ACCF_OutdoorFurniture_v' + version + ('' if a.region == 'RUUE01' else '-' + a.region) + ('' if a.public_release else '-local-' + local_id))
-        package_args=['--version',version,'--payload',staging/'payload.bin','--local-id',local_id,'--readme',ROOT/'README.md']
-        if a.public_release:package_args.append('--public')
+        release_dir = Path(tmp) / package_name(version, a.region, a.public_release, build_id)
+        package_args = ['--version', version, '--payload', staging/'payload.bin', '--local-id', build_id, '--readme', ROOT/'README.md']
+        if a.public_release:
+            package_args.append('--public')
         run(sys.executable, staging / 'make_riivolution.py', release_dir, '--region', a.region, *package_args)
         if references:
             run(sys.executable, TEST_DIR / 'test_regional_package.py', release_dir, a.dol, a.rels)
@@ -206,25 +205,21 @@ def main():
         shutil.copy2(archive, output / archive.name)
         regional = json.loads((SOURCE/'region_profiles.json').read_text())[a.region]
         region_digest = regional.get('sha256') or regional['sha1']
-        info = {'version': version, 'build_id': 'local-' + local_id,
-                'release_kind': 'public' if a.public_release else 'private',
-                'build_label': 'v'+version+('' if a.public_release else '-local-'+local_id),
+        info = {'version': version, 'build_id': ('local-' if a.public_release else 'nightly-') + build_id,
+                'release_kind': 'public' if a.public_release else 'nightly',
+                'build_label': 'v'+version+('' if a.public_release else '-nightly-'+build_id),
                 'game': a.region[:6] + ' Rev ' + str(int(a.region[7:] or '0')),
                 'original_dol_digest': region_digest,
                 'symbol_source': symbol_source, 'payload_sha256': payload_hash, 'source_rebuild_matches_v001_baseline': matches_baseline,
                 'built_at_utc': built_at_utc,
-                'native_actor_bridge': 'experimental',
-                'native_actor_capacity': 64,
+                'native_actor_bridge': 'experimental', 'native_actor_capacity': 64,
                 'streaming_policy': 'native camera frustum; screen-center actor/model priority; player-contact boost; model-only fallback; allocation safeguards',
                 'rotation_storage': 'native item IDs in v2 ROT1 sidecar banks; legacy rotations migrated',
                 'verification': ('untested and unsupported; inferred offsets' if regional.get('unsupported') else 'regional source build; gameplay QC pending')}
-        # Include metadata inside the release; its own archive hash is stored
-        # outside the ZIP to avoid a self-referential digest.
         with zipfile.ZipFile(output / archive.name, 'a', zipfile.ZIP_DEFLATED) as package:
             package.writestr('build-info.json', json.dumps(info, indent=2) + '\n')
         info['archive_sha256'] = sha256(output / archive.name)
         (destination / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
-
         sys.path.insert(0, str(ROOT / 'qc'))
         import app as qc_app
         with closing(qc_app.connect()) as db:
@@ -232,14 +227,6 @@ def main():
                        'ON CONFLICT(version) DO UPDATE SET artifact=excluded.artifact',
                        (version, info['built_at_utc'], archive.name))
             db.commit()
-        manifest = ROOT / 'qc/builds.json'
-        entries = json.loads(manifest.read_text(encoding='utf-8')) if manifest.exists() else []
-        entries = [entry for entry in entries if entry['build_id'] != info['build_id']]
-        entries.append({'version': version, 'build_id': info['build_id'], 'archive': archive.name,
-                        'release_kind': info['release_kind'], 'build_label': info['build_label'],
-                        'archive_sha256': info['archive_sha256'], 'built_at_utc': info['built_at_utc'],
-                        'gameplay_qc': 'pending'})
-        manifest.write_text(json.dumps(sorted(entries, key=lambda item: item['built_at_utc']), indent=2) + '\n', encoding='utf-8')
     print('PASS:', output / archive.name)
 
 

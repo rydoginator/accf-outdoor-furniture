@@ -6,19 +6,20 @@ from build_overlay import build, overlay_writes
 from regional_build import profile, revisions, matches_image, digest_id
 import hashlib
 
+
 def main():
-    """Package the prepared overlay as Riivolution XML and patch assets."""
-    ap=argparse.ArgumentParser();ap.add_argument('dol',type=Path,nargs='?');ap.add_argument('output',type=Path);ap.add_argument('--version',default=None);ap.add_argument('--payload',type=Path);ap.add_argument('--local-id')
+    ap=argparse.ArgumentParser();ap.add_argument('dol',type=Path,nargs='?');ap.add_argument('output',type=Path);ap.add_argument('--version',default=None);ap.add_argument('--payload',type=Path);ap.add_argument('--local-id', '--build-id', dest='local_id')
     ap.add_argument('--public',dest='public_release',action='store_true')
     ap.add_argument('--readme',type=Path);ap.add_argument('--region',choices=revisions(),default='RUUE01');args=ap.parse_args()
     version=args.version or (Path(__file__).resolve().parent.parent/'VERSION').read_text().strip()
     if not re.fullmatch(r'0\.\d{2}',version): raise ValueError('VERSION must use 0.01, 0.02, ... format')
-    if args.local_id and not re.fullmatch(r'[0-9a-f]{8}',args.local_id): raise ValueError('local ID must be eight lowercase hex digits')
+    if args.local_id and not re.fullmatch(r'[0-9a-f]{8}',args.local_id): raise ValueError('build ID must be eight lowercase hex digits')
     tag='v'+version.replace('.','')
     region_key = args.region if '_' in args.region else args.region + '_00'
-    patch_tag=tag+'_'+region_key+('_local_'+args.local_id if args.local_id else '')
+    channel = 'local' if args.public_release else 'nightly'
+    patch_tag=tag+'_'+region_key+('_'+channel+'_'+args.local_id if args.local_id else '')
     visible_id=args.local_id if not args.public_release else None
-    display='Outdoor Furniture v'+version+(' local '+visible_id if visible_id else '')
+    display='Outdoor Furniture v'+version+(' nightly '+visible_id if visible_id else '')
     p=args.output;p.mkdir(exist_ok=True,parents=True);assets=p/'patch';assets.mkdir(exist_ok=True)
     layout = profile(args.region)
     if layout.get('unsupported'):
@@ -54,7 +55,7 @@ def main():
             (assets/name).write_bytes(data)
             ET.SubElement(patch,'file',{'disc':'main.dol','external':'patch/'+name,'offset':hex(offset),'resize':str(append).lower()})
     ET.SubElement(opt,'choice',{'name':'Disabled'})
-    ET.indent(root);xml=p/('OutdoorFurnitureV'+version+'-'+region_key+('-local-'+visible_id if visible_id else '')+'.xml');ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
+    ET.indent(root);xml=p/('OutdoorFurnitureV'+version+'-'+region_key+('-nightly-'+visible_id if visible_id else '')+'.xml');ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
     for patch in ET.parse(xml).findall('./patch'):
         if orig is None: continue
         check=bytearray(orig)
@@ -65,7 +66,7 @@ def main():
     readme_path=args.readme or Path(__file__).resolve().parent.parent/'README.md'
     readme=readme_path.read_text(encoding='utf-8')
     readme=re.sub(r'v0\.\d{2}', 'v'+version, readme)
-    if visible_id: readme='Local test build '+visible_id+'; gameplay QC pending. Public version remains v'+version+'.\n\n'+readme
+    if visible_id: readme='Nightly build '+visible_id+'; gameplay QC pending. Public version remains v'+version+'.\n\n'+readme
     if layout.get('unsupported'):
         readme = args.region + ' is untested and unsupported. Hook offsets are inferred from cf-decomp maps.\n\n' + readme
     (p/'README.txt').write_text(readme,encoding='utf-8')
