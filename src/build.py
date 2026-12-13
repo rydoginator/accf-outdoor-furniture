@@ -1,10 +1,11 @@
 """Build the RUUE01 Riivolution DOL overlay payload. No game data bundled."""
 from pathlib import Path
-import argparse, subprocess, struct, tempfile, shutil, hashlib
+import argparse, subprocess, struct, tempfile, shutil, hashlib, os
 ROOT = Path(__file__).resolve().parent
 PAYLOAD_BASE = 0x80766000
 from build_overlay import SIDECAR_CODE
 from regional_build import overlay_base, profile, matches_image, digest_id
+from source_layout import stage_runtime_sources
 # The first block exports four relative offsets from the linked ELF.
 SIDECAR_CALLS = {
     'save_all': (0,),
@@ -13,6 +14,7 @@ SIDECAR_CALLS = {
     'rating_static': (3,),
     'rating_live': (3,),
 }
+
 
 def branch_link(source, target):
     """Encode a relative PPC branch-with-link or reject an out-of-range target."""
@@ -35,29 +37,27 @@ def validate_dol(path, layout):
 def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='readelf', layout=None):
     """Compile hooks, link the position-independent overlay, and pack hook records."""
     layout = layout or profile("RUUE01")
+    pointer_debug = os.environ.get("OF_POINTER_DEBUG") == "1"
     out=bytearray(); block_address=overlay_base(layout) if layout else PAYLOAD_BASE; exports=[]
     with tempfile.TemporaryDirectory() as d:
         from regional_build import prepare_sources
         inputs = Path(d) / "inputs"
-        inputs.mkdir()
-        for file in ROOT.iterdir():
-            if file.suffix in (".c", ".h", ".s", ".inc", ".ld"):
-                shutil.copyfile(file, inputs / file.name)
-        prepare_sources(inputs, layout)
+        stage_runtime_sources(ROOT, inputs)
+        prepare_sources(inputs, layout, pointer_debug=pointer_debug)
         for name,addr,_ in HOOKS:
             if name == 'save_town': block_address = SIDECAR_CODE + layout.get("private_shift", 0)
             if name == 'draw': block_address = 0x80810000 + layout.get("private_shift", 0)
             asm_name = 'assess_item' if name.startswith('rating_') else name
             obj=Path(d)/(name+'.o'); raw=Path(d)/(name+'.bin')
-            subprocess.run([clang,'-target','powerpc-unknown-linux-gnu','-I',str(inputs),'-c',str(inputs/(asm_name+'.s')),'-o',str(obj)],check=True)
+            subprocess.run([clang,'-target','powerpc-unknown-linux-gnu','-I',str(inputs),'-c',str(inputs/(asm_name+'.s')),'-o',str(obj)],check=True,cwd=inputs)
             if name in ('draw', 'save_town'):
                 c_source = 'model.c' if name == 'draw' else 'sidecar.c'
                 helper=Path(d)/(name+'_c.o'); linked=Path(d)/(name+'.elf')
-                subprocess.run([clang,*(['-DOF_KOREAN_WORD'] if layout.get('rel_offsets') else []),'-target','powerpc-unknown-linux-gnu','-Oz','-ffreestanding','-fno-builtin','-fno-stack-protector','-fno-pic','-fno-jump-tables','-fno-vectorize','-fno-slp-vectorize','-fno-asynchronous-unwind-tables','-fno-unwind-tables','-c',str(inputs/c_source),'-o',str(helper)],check=True)
+                subprocess.run([clang,*(['-DOF_POINTER_DEBUG'] if pointer_debug and name == 'draw' else []),*(['-DOF_KOREAN_WORD'] if layout.get('rel_offsets') else []),'-target','powerpc-unknown-linux-gnu','-Oz','-ffreestanding','-fno-builtin','-fno-stack-protector','-fno-pic','-fno-jump-tables','-fno-vectorize','-fno-slp-vectorize','-fno-asynchronous-unwind-tables','-fno-unwind-tables','-c',str(inputs/c_source),'-o',str(helper)],check=True)
                 # Raw relocated payload must not reference absolute linker data.
                 relocs=subprocess.check_output([readelf,'-r',str(helper)],text=True)
                 if 'R_PPC_ADDR' in relocs or 'R_PPC_UADDR' in relocs or 'R_PPC_SDA' in relocs: raise ValueError('Non-position-independent model relocation: '+relocs)
-                subprocess.run([linker,'-m','elf32ppc','-e','start','-T',str(ROOT/'link.ld'),str(obj),str(helper),'-o',str(linked)],check=True)
+                subprocess.run([linker,'-m','elf32ppc','-e','start','-T',str(inputs/'link.ld'),str(obj),str(helper),'-o',str(linked)],check=True)
                 obj=linked
             subprocess.run([objcopy,'-O','binary','--only-section=.text',str(obj),str(raw)],check=True)
             b=raw.read_bytes()

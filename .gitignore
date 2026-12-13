@@ -7,6 +7,7 @@
 
 # Generated files
 /dist/
+/dist-debug/
 /dist-baseline/
 /dist-baseline.zip
 /src/payload.bin

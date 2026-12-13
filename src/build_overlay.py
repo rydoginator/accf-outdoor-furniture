@@ -17,7 +17,7 @@ def branch(a,b,lk=0):
     if d%4 or not -(1<<25)<=d<(1<<25):raise ValueError(f'PPC branch out of range {a:08X}->{b:08X}')
     return 0x48000000|(d&0x03fffffc)|lk
 
-def overlay_writes(layout, raw):
+def overlay_writes(layout, raw, debug=False):
     from regional_build import overlay_base
     from build import HOOKS
     base = overlay_base(layout)
@@ -26,6 +26,12 @@ def overlay_writes(layout, raw):
     table_addr = 0x80770e00 + shift
     sound_heap = 0x807711a0 + shift
     limit_addr = 0x80820000 + shift
+    if debug:
+        # Diagnostic-only cap. The same early OSSetMEM1ArenaLo hook reserves
+        # the exact aligned section end before native heap initialization.
+        # Allow space for the regional startup guard too. The actual aligned
+        # reservation is still checked against this diagnostic-only ceiling.
+        limit_addr += 0x2000
     resolved = layout['targets']
     names = {address: name for name, address, _ in HOOKS}
     stage=bytearray();hooks=[];pos=0;split_layout=False
@@ -116,7 +122,7 @@ def overlay_writes(layout, raw):
     return writes, base, end
 
 
-def build(src,payload=None):
+def build(src,payload=None,debug=False):
     from regional_build import profile, revisions, matches_image
     from regional_layout import resolve_layout
     digest = hashlib.sha256(src).hexdigest()
@@ -127,7 +133,7 @@ def build(src,payload=None):
     if payload is None and digest != ORIG_SHA256:
         raise ValueError('Embedded baseline payload requires RUUE01 Rev 0')
     raw = zlib.decompress(base64.b85decode(PAYLOAD)) if payload is None else payload
-    writes,base,end = overlay_writes(layout,raw)
+    writes,base,end = overlay_writes(layout,raw,debug=debug)
     result = bytearray(src)
     for pos,data in writes.items():
         result[pos:pos+len(data)] = data

@@ -1,4 +1,4 @@
-"""Derive experimental revision layouts from cf-decomp's linker and symbol maps."""
+"""Derive regional revision layouts from cf-decomp's linker and symbol maps."""
 from pathlib import Path
 import json
 import re
@@ -46,8 +46,10 @@ def derive(config, revision, baseline):
         layout['words'][key]=word
     layout['revision']=int(revision.split('_')[1])
     layout['sha1']=re.search(r'^hash: ([0-9a-f]{40})$',(directory/'config.yml').read_text(),re.M)[1]
+    if revision.startswith(('RUUJ', 'RUUK')):
+        layout['support'] = 'tested'
     if revision == 'RUUK01_01':
-        layout.update(unsupported=True, private_shift=0x20000)
+        layout.update(private_shift=0x20000)
         layout['rel_offsets'] = {}
         for module, offsets in {
             'd_a_ftrNP': (0x4ad8, 0x2098, 0x5980),

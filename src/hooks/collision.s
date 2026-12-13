@@ -1,7 +1,6 @@
 .text
 .globl start
 .include "shared.inc"
-/* Adapt collision lookups while keeping ordinary foreground checks native. */
 start:
  lhz 0,0(3)
  cmplwi 0,0xfff1
@@ -10,9 +9,8 @@ start:
  blt vanilla
  cmplwi 0,0xcfff
  bgt vanilla
- andi. 0,0,3
- cmpwi 0,3
- bne vanilla
+ # Real item IDs include buried items on secondary furniture cells.
+ # The C collision resolver preserves the native path for ordinary drops.
 candidate:
  lis 12,0x8016
  ori 12,12,0x2548

@@ -30,7 +30,7 @@ def overlay_base(layout):
     return base
 
 
-def prepare_sources(directory, layout):
+def prepare_sources(directory, layout, pointer_debug=False):
     """Relocate native operands in a private compiler input directory."""
     shift = layout.get('private_shift', 0)
     addresses = layout['addresses']
@@ -64,7 +64,10 @@ def prepare_sources(directory, layout):
                           lambda m: m[1]+hex(int(m[2],16)+(shift>>16)),source.read_text())
             source.write_text(code)
 
-    for source in [*directory.glob('*.c'), directory / 'regional_calls.h']:
+    sources = [*directory.glob('*.c'), directory / 'regional_calls.h']
+    if pointer_debug:
+        sources.append(directory / 'pointer_debug.h')
+    for source in sources:
         lines = source.read_text().splitlines(keepends=True)
         source.write_text("".join(line if "=of_rel_site(" in line else literal.sub(relocate,line) for line in lines))
 

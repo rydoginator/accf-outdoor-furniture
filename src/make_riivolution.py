@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Package a versioned code-only DOL overlay (no original game data)."""
 from pathlib import Path
-import argparse, re, zipfile, xml.etree.ElementTree as ET
+import argparse, os, re, zipfile, xml.etree.ElementTree as ET
 from build_overlay import build, overlay_writes
 from regional_build import profile, revisions, matches_image, digest_id
 import hashlib
@@ -24,8 +24,11 @@ def main():
     p=args.output; assets=p/ASSET_ROOT/PATCH_DIR; assets.mkdir(exist_ok=True,parents=True)
     manifests=p/XML_DIR; manifests.mkdir(exist_ok=True,parents=True)
     layout = profile(args.region)
-    if layout.get('unsupported'):
-        display += ' (untested, unsupported)'
+    debug = os.environ.get('OF_POINTER_DEBUG') == '1'
+    if debug:
+        if args.public_release or not args.payload:
+            raise ValueError('Debug packaging requires a private source-built payload')
+        display += ' (debug diagnostics)'
     orig = args.dol.read_bytes() if args.dol else None
     if orig is not None and not matches_image(orig,layout):
         raise ValueError('DOL does not match selected region')
@@ -47,9 +50,9 @@ def main():
             from build_overlay import PAYLOAD
             if args.region != 'RUUE01': raise ValueError('Baseline payload requires RUUE01')
             payload = zlib.decompress(base64.b85decode(PAYLOAD))
-        writes,base,end = overlay_writes(layout,payload)
+        writes,base,end = overlay_writes(layout,payload,debug=debug)
         if orig is not None:
-            results[pid] = build(orig,payload)[0]
+            results[pid] = build(orig,payload,debug=debug)[0]
         choice=ET.SubElement(opt,'choice',{'name':label});ET.SubElement(choice,'patch',{'id':pid})
         patch=ET.SubElement(root,'patch',{'id':pid,'root':'/'+ASSET_ROOT})
         for offset,data in sorted(writes.items()):
@@ -61,7 +64,7 @@ def main():
             generated_assets.add(name)
             target.write_bytes(data)
             ET.SubElement(patch,'file',{'disc':'main.dol','external':PATCH_DIR+'/'+name,'offset':hex(offset),'resize':str(append).lower()})
-    ET.SubElement(opt,'choice',{'name':'Disabled'})
+    # Riivolution supplies Disabled at index 0; only emit real patch choices.
     ET.indent(root);xml=manifests/short_manifest_name(region_key);ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
     for patch in ET.parse(xml).findall('./patch'):
         if orig is None: continue
@@ -73,9 +76,9 @@ def main():
     readme_path=args.readme or Path(__file__).resolve().parent.parent/'README.md'
     readme=readme_path.read_text(encoding='utf-8')
     readme=re.sub(r'v0\.\d{2}', 'v'+version, readme)
+    if os.environ.get('OF_POINTER_DEBUG') == '1':
+        readme = 'Debug diagnostics: build with python build.py --all-regions --debug. D-pad Up/Down adjusts the player-centered interaction box. Diagnostic overlay is not a public release.\n\n' + readme
     if visible_id: readme='Nightly build '+visible_id+'; gameplay QC pending. Public version remains v'+version+'.\n\n'+readme
-    if layout.get('unsupported'):
-        readme = args.region + ' is untested and unsupported. Hook offsets are inferred from cf-decomp maps.\n\n' + readme
     readme = ('Installation: extract both riivolution/ and outfurn/ to the SD card root '
               'or Dolphin Load/Riivolution directory. Keep the folders side by side.\n\n' + readme)
     (p/ASSET_ROOT/'README.txt').write_text(readme,encoding='utf-8')

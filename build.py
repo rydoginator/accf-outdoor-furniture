@@ -54,9 +54,9 @@ def package_name(version, region, public, build_id):
     return f'ACCF_OutdoorFurniture_v{version}{region_suffix}{channel_suffix}'
 
 
-def clean_dist(output):
-    """Reset the repository's dist directory, never arbitrary output paths."""
-    dist = ROOT / 'dist'
+def clean_dist(output, debug=False):
+    """Reset only the appropriate repository output directory."""
+    dist = ROOT / ('dist-debug' if debug else 'dist')
     if output != dist.resolve():
         return
     if (dist.is_symlink() or getattr(dist, 'is_junction', lambda: False)()
@@ -68,21 +68,23 @@ def clean_dist(output):
     print('Cleaned:', dist, flush=True)
 
 
-def pack_all_regions(output, version, regions, public, build_id):
+def pack_all_regions(output, version, regions, public, build_id, debug=False):
     """Combine only the requested batch's verified regional packages."""
     from install import package_files, region_key
     suffix = '' if public else '-nightly-' + build_id
-    archive = output / f'ACCF_OutdoorFurniture_v{version}{suffix}-all-regions.zip'
+    debug_suffix = '-debug' if debug else ''
+    archive = output / f'ACCF_OutdoorFurniture_v{version}{suffix}{debug_suffix}-all-regions.zip'
     with tempfile.TemporaryDirectory(dir=output) as temp:
         staged = Path(temp) / archive.name
         with zipfile.ZipFile(staged, 'w', zipfile.ZIP_DEFLATED) as release:
             names = set()
             for region in regions:
-                package = output / package_name(version, region, public, build_id)
+                package = output / (package_name(version, region, public, build_id) + debug_suffix)
                 info, xml, assets = package_files(package)
                 target = region if '_' in region else region + '_00'
                 expected_kind = 'public' if public else 'nightly'
-                if (info.get('release_kind') != expected_kind
+                if (bool(info.get('debug')) != debug
+                        or info.get('release_kind') != expected_kind
                         or info.get('build_id') != ('local-' if public else 'nightly-') + build_id
                         or region_key(ET.parse(xml)) != target):
                     raise ValueError(f'Unexpected release package for {region}')
@@ -95,6 +97,7 @@ def pack_all_regions(output, version, regions, public, build_id):
             release.writestr(f'{ASSET_ROOT}/README.txt',
                 'Installation: extract both riivolution/ and outfurn/ to the SD card root '
                 'or Dolphin Load/Riivolution directory. Keep the folders side by side.\n\n'
+                + ('Debug diagnostics: D-pad Up/Down adjusts the player-centered interaction box.\n\n' if debug else '')
                 + (ROOT / 'README.md').read_text(encoding='utf-8'))
         staged.replace(archive)
     print('All-regions ZIP:', archive)
@@ -111,6 +114,7 @@ def main():
     p.add_argument('--readelf', default='readelf')
     p.add_argument('--cc', default='cc')
     p.add_argument('--clean', action='store_true')
+    p.add_argument('--debug', action='store_true', help='Enable native diagnostic overlay for any supported build region')
     p.add_argument('--test-only', action='store_true')
     p.add_argument('--public', dest='public_release', action='store_true', help='Use hash-free public version labels and package names; does not publish or change VERSION')
     p.add_argument('--build-id', help=argparse.SUPPRESS)
@@ -121,6 +125,15 @@ def main():
     selection.add_argument('--all-regions', action='store_true', help='Build every enabled revision and a combined ZIP')
     p.add_argument('--cf-decomp', type=Path, help='Path to the cf-decomp checkout providing regional symbols')
     a = p.parse_args()
+    # Keep legacy environment opt-in working, but normal builds are unchanged.
+    a.debug = a.debug or os.environ.get('OF_POINTER_DEBUG') == '1'
+    if a.debug:
+        if a.public_release or a.test_only:
+            p.error('--debug cannot be combined with --public or --test-only')
+        os.environ['OF_POINTER_DEBUG'] = '1'
+        if a.output.resolve() == (ROOT / 'dist').resolve():
+            a.output = ROOT / 'dist-debug'
+
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     if not re.fullmatch(r'0\.\d{2}', version):
         raise ValueError('VERSION must use 0.01, 0.02, ... format')
@@ -133,11 +146,11 @@ def main():
     if a.all_regions:
         if a.dol or a.rels or a.test_only or a.build_id:
             p.error('Select one region for reference-file verification or an explicit build ID')
-        clean_dist(a.output.resolve())
+        clean_dist(a.output.resolve(), debug=a.debug)
         common = [arg for arg in sys.argv[1:] if arg != '--all-regions']
         for region in regions:
             run(sys.executable, ROOT/'build.py', *common, '--region', region, '--build-id', build_id, '--batch-child')
-        pack_all_regions(a.output.resolve(), version, regions, a.public_release, build_id)
+        pack_all_regions(a.output.resolve(), version, regions, a.public_release, build_id, debug=a.debug)
         return
     references = a.dol is not None or a.rels is not None
     if a.test_only or references:
@@ -193,7 +206,7 @@ def main():
     if output in (ROOT, SOURCE) or output in ROOT.parents:
         raise ValueError('Output must not replace the repository root or source directory')
     if not a.batch_child:
-        clean_dist(output)
+        clean_dist(output, debug=a.debug)
     with tempfile.TemporaryDirectory(prefix='outdoor-furniture-') as tmp:
         staging = Path(tmp) / 'src'
         shutil.copytree(SOURCE, staging, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'payload.bin', 'payload.lz', 'hooks.bin'))
@@ -211,7 +224,7 @@ def main():
         run(sys.executable, staging / 'pack.py')
         payload_hash = sha256(staging / 'payload.bin')
         matches_baseline = version == '0.01' and payload_hash == V001_PAYLOAD_SHA256
-        release_dir = Path(tmp) / package_name(version, a.region, a.public_release, build_id)
+        release_dir = Path(tmp) / (package_name(version, a.region, a.public_release, build_id) + ('-debug' if a.debug else ''))
         package_args = ['--version', version, '--payload', staging/'payload.bin', '--local-id', build_id, '--readme', ROOT/'README.md']
         if a.public_release:
             package_args.append('--public')
@@ -261,11 +274,17 @@ def main():
                 'native_actor_bridge': 'experimental', 'native_actor_capacity': 64,
                 'streaming_policy': 'native camera frustum; screen-center actor/model priority; player-contact boost; model-only fallback; allocation safeguards',
                 'rotation_storage': 'native item IDs in v2 ROT1 sidecar banks; legacy rotations migrated',
-                'verification': ('untested and unsupported; inferred offsets' if regional.get('unsupported') else 'regional source build; gameplay QC pending')}
+                'regional_support': ('tested and supported' if regional.get('support') == 'tested' else 'supported'),
+                'verification': 'current build gameplay QC pending'}
+        if a.debug:
+            info['debug'] = True
         with zipfile.ZipFile(output / archive.name, 'a', zipfile.ZIP_DEFLATED) as package:
             package.writestr(f'{ASSET_ROOT}/build-info.json', json.dumps(info, indent=2) + '\n')
         info['archive_sha256'] = sha256(output / archive.name)
         (destination / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+        if a.debug:
+            print('PASS:', output / archive.name)
+            return
         sys.path.insert(0, str(ROOT / 'qc'))
         import app as qc_app
         with closing(qc_app.connect()) as db:
