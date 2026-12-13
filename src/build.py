@@ -26,6 +26,7 @@ HOOKS = [("menu",0x8015e498,0x80010114), ("dispatch",0x800ce910,0x38000001), ("m
 # Keep expanding gameplay code separate from the persistent sound buffers.
 HOOKS.append(("menu_available",0x8017faf4,0x9421fff0))
 HOOKS.append(("furniture_task",0x800a2f7c,0x9421ffe0))
+HOOKS.insert(0,("structure_cleanup",0x8008c970,0x7caa2b78))
 HOOKS.append(HOOKS.pop(next(i for i,h in enumerate(HOOKS) if h[0]=='draw')))
 def validate_dol(path, layout):
     """Optional reference check for the selected build region."""

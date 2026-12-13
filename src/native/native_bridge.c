@@ -21,7 +21,7 @@ typedef struct {
     unsigned transfers,suppress_transfer_leaf;
     unsigned native_items,native_item_heap,native_item_land,placement_plans;
 } NativeBridge;
-#define BRIDGE ((NativeBridge *)0x80808000u)
+#define BRIDGE ((NativeBridge *)0x80808400u)
 _Static_assert(sizeof(NativeBridge)<0x100,"bridge header bounds");
 typedef unsigned (*BridgeCall)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
 static unsigned bridge_scene(void) { return BCALL(0x80162548,unsigned (*)(void))()&255; }
@@ -41,6 +41,10 @@ static unsigned bridge_rel(unsigned id,unsigned size) {
     }
     return 0;
 }
+/* Resolve REL lifetimes through the live linker list. The regional compiler
+ * adjusts the actor module size for Korean builds in this translation unit. */
+static unsigned bridge_actor_module(void) {return bridge_rel(15,0x91cc);}
+static unsigned bridge_manager_module(void) {return bridge_rel(115,0x5694);}
 static NativeInstance *bridge_actor(unsigned actor) {
     if(BRIDGE->creating&&(!BRIDGE->creating->actor||BRIDGE->creating->actor==actor)) {
         BRIDGE->creating->actor=actor;return BRIDGE->creating;
@@ -171,7 +175,7 @@ static void bridge_capacity_calls(unsigned base,unsigned start,unsigned end) {
 }
 static int bridge_install(void) {
     /* Resolve the loaded RELs first, then validate every patch before writing. */
-    unsigned actor=bridge_rel(15,0x91cc),manager=bridge_rel(115,0x5694),specialized=bridge_rel(16,0x19588);
+    unsigned actor=bridge_actor_module(),manager=bridge_manager_module(),specialized=bridge_rel(16,0x19588);
     if(!actor||!manager||!specialized) return 0;
     BRIDGE->actor_text=actor;BRIDGE->manager_text=manager;
     for(unsigned module=BWORD(0x800030c8,0),n=0;module && n<256;module=BWORD(module,4),++n)
@@ -262,7 +266,7 @@ unsigned native_bridge_consider(unsigned item,unsigned x,unsigned z,unsigned rot
     unsigned func=bitm[0x171];
     if(!native_behavior_admitted(func))return 0;
     if(!BRIDGE->installed&&!bridge_install()) return 0;
-    if(BRIDGE->manager_id && bridge_live(BRIDGE->manager_id)!=BRIDGE->manager) { BRIDGE->manager_id=0;BRIDGE->manager=0;BRIDGE->installed=0;return 1; }
+    if(BRIDGE->manager_id && bridge_live(BRIDGE->manager_id)!=BRIDGE->manager) { BRIDGE->manager_id=0;BRIDGE->manager=0;BRIDGE->installed=0;BRIDGE->actor_text=BRIDGE->manager_text=0;return 1; }
     if(!BRIDGE->manager_id) {
         unsigned parent=BCALL(0x80162c08,unsigned (*)(void))();
         BRIDGE->creating_manager=1;
@@ -480,6 +484,7 @@ unsigned native_bridge_shutdown(void) {
     bridge_transfer_clear();
     BRIDGE->manager_id=BRIDGE->manager=0;
     BRIDGE->installed=0;
+    BRIDGE->actor_text=BRIDGE->manager_text=0;
     return 1;
 }
 

@@ -59,6 +59,7 @@ start:
  .long native_bridge_rotation_tile-start
  .long native_bridge_rotation_get-start
  .long native_bridge_transfer_busy-start
+ .long native_bridge_protect_structure-start
 .section .text,"ax"
 .globl bridge_cannon_ground_stub
 bridge_cannon_ground_stub:

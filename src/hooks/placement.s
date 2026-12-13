@@ -10,6 +10,10 @@ start:
  cmpw 12,0
  bne vanilla
  lwz 12,4(11)
+ lis 0,0x7c7d
+ ori 0,0,0x1b78
+ cmpw 12,0
+ beq vanilla
  lis 0,0x7c7f
  ori 0,0,0x1b78
  cmpw 12,0

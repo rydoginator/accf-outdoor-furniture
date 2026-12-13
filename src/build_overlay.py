@@ -54,7 +54,9 @@ def overlay_writes(layout, raw, debug=False):
             stage.extend(bytes(sidecar-base-len(stage)))
             split_layout=True
         if hook_name == 'draw' and split_layout:
-            if base+len(stage)>(0x80808000 + shift): raise ValueError('Native bridge overlaps its state')
+            # The bridge state starts at 0x80808400, inside the existing gap
+            # before the native trampoline bank. No additional arena is reserved.
+            if base+len(stage)>(0x80808400 + shift): raise ValueError('Native bridge overlaps its state')
             stage.extend(bytes((0x80810000 + shift)-base-len(stage)))
         target=base+len(stage)
         struct.pack_into('>I',code,n-4,branch(target+n-4,a+4))

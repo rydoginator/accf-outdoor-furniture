@@ -35,12 +35,15 @@ static void bridge_transfer_pose(NativeInstance*p){
 }
 unsigned bridge_transfer_appear_item(unsigned item,unsigned pos){
  if(BRIDGE->suppress_transfer_leaf&&bridge_scene()==0)return 0;
- return BCALL(BRIDGE->manager_text+0x33f8,unsigned(*)(unsigned,unsigned))(item,pos);
+ unsigned manager=bridge_manager_module();
+ unsigned fn=manager?of_rel_site(manager,0x5694,8,0x7c852378u,0x2c060000u,0x4d820020u):0;
+ return fn?BCALL(fn,unsigned(*)(unsigned,unsigned))(item,pos):0;
 }
 static int bridge_transfer_start(FurnitureTransfer*t){
  /* Prefer the registered actor's native transition; model scaling is fallback. */
  NativeInstance*p=native_find(&BRIDGE->registry,1,t->x,t->z,0);
- if(p&&p->item==t->item&&p->actor&&p->lifecycle>=NATIVE_CREATING&&p->lifecycle<=NATIVE_ACTIVE&&
+ if(BRIDGE->installed&&bridge_actor_module()==BRIDGE->actor_text&&BRIDGE->actor_text&&
+    p&&p->item==t->item&&p->actor&&p->lifecycle>=NATIVE_CREATING&&p->lifecycle<=NATIVE_ACTIVE&&
     bridge_live(p->actor_id)==p->actor&&(BWORD(p->actor,0x3b4)&8)){
   BRIDGE->suppress_transfer_leaf=1;
   unsigned ok=BCALL(BRIDGE->actor_text+0x2098,unsigned(*)(unsigned,unsigned))(p->actor,t->kind==TRANSFER_PLACE?0:5);
@@ -49,7 +52,10 @@ static int bridge_transfer_start(FurnitureTransfer*t){
   if(t->kind==TRANSFER_PLACE){
    /* The real foreground drop already completed the traveling-item phase. */
    BHALF(p->actor,0x3f4)=46;
-   BCALL(BRIDGE->actor_text+0x716c,void(*)(unsigned))(p->actor);
+   unsigned fn=BRIDGE->actor_text+0x716c;
+   if(BWORD(fn,0)==0x38801839u&&BWORD(fn,4)==0x38630470u&&
+      (BWORD(fn,8)&0xfc000003u)==0x48000000u)BCALL(fn,void(*)(unsigned))(p->actor);
+   else BCALL(0x8000f828,void(*)(unsigned))(0x1839);
   }
   t->identity=p->identity;t->generation=p->generation;t->actor_id=p->actor_id;
   t->mode=TRANSFER_NATIVE;p->pinned=1;return 1;
@@ -59,10 +65,15 @@ static int bridge_transfer_start(FurnitureTransfer*t){
 static void bridge_transfer_model(FurnitureTransfer*t){
  volatile union {unsigned u;float f;} value;value.u=t->kind==TRANSFER_PLACE?0:0x3f800000;
  t->scale=value.f;t->mode=TRANSFER_MODEL;t->frames=0;
- if(BRIDGE->actor_text){
-  /* Original appearEffect uses only its position argument, not this. */
-  BCALL(BRIDGE->actor_text+0x7098,void(*)(unsigned,const float*))(0,t->position);
- }
+ /* Never execute a cached REL address across a scene transition. The
+  * original appearEffect is a leaf tail call using only its position.
+  * If this revision does not match its entry, retain the scale/sound fallback. */
+ unsigned text=bridge_actor_module();
+ unsigned fn=text+0x7098;
+ if(text&&(BWORD(fn,0)&0xffff0000u)==0x3c600000u&&BWORD(fn,4)==0x38a00000u&&
+    (BWORD(fn,8)&0xffff0000u)==0x38630000u&&BWORD(fn,12)==0x38c00000u&&
+    (BWORD(fn,16)&0xfc000003u)==0x48000000u)
+  BCALL(fn,void(*)(unsigned,const float*))(0,t->position);
  BCALL(0x8000f828,void(*)(unsigned))(t->kind==TRANSFER_PLACE?0x1839:0x183a);
 }
 static unsigned bridge_transfer_add(unsigned item,unsigned x,unsigned z,unsigned kind){
@@ -110,7 +121,7 @@ unsigned native_bridge_transfer_task(unsigned x,unsigned z,unsigned layer,unsign
 unsigned native_bridge_transfer_cell_free(unsigned x,unsigned z){
  for(FurnitureTransfer*t=(FurnitureTransfer*)BRIDGE->transfers;t;t=t->next)
   if(t->kind==TRANSFER_REMOVE&&x>=t->x&&x-t->x<t->width&&z>=t->z&&z-t->z<t->depth)return 0;
- return 1;
+ return bridge_rotation_cell_free(x,z);
 }
 unsigned native_bridge_transfer_busy(unsigned x,unsigned z){
  for(FurnitureTransfer*t=(FurnitureTransfer*)BRIDGE->transfers;t;t=t->next)if(t->x==x&&t->z==z)return 1;

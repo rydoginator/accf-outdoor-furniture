@@ -8,6 +8,74 @@ static int rotation_index(unsigned x,unsigned z){
  if(x<16||x>=96||z<16||z>=96)return -1;
  return ((z-16)>>4)*1280+((x-16)>>4)*256+((z-16)&15)*16+((x-16)&15);
 }
+/* The foreground marker is separate from the native rotation ID. */
+static unsigned char *rotation_bitm(unsigned item){
+ if(item<0x9000||item>0xcfff)return 0;
+ unsigned short plain=item&0xfffc;
+ void*bank=BCALL(0x800c24cc,void*(*)(void))();if(!bank)return 0;
+ unsigned char*b=BCALL(0x800c27e0,void*(*)(void*,unsigned short*))(bank,&plain);
+ return b&&outdoor_display_kind(b[0x166])?b:0;
+}
+/* Native d_str_managerNP has two independent foreground clear paths:
+ * STR_COL/STR_ENT and STR_DEL (no planting). Only the latter reaches the
+ * setter directly before incrementing the tile loop. Do not change the
+ * collision/entrance path or ordinary item deletion. */
+unsigned native_bridge_protect_structure(unsigned field,const unsigned short*value,unsigned x,unsigned z,unsigned layer,unsigned caller){
+ int index=rotation_index(x,z);
+ if(layer||index<0||!field||field!=BCALL(0x80190c44,unsigned(*)(unsigned))(0)||!value||*value!=0xfff1)return 0;
+ /* Verify the actual linked REL, not a cached text address. */
+ unsigned base=0;
+ for(unsigned p=BWORD(0x800030c8,0),i=0;p>=0x80004000&&p<0x81800000&&i<256;p=BWORD(p,4),++i){
+  if(BWORD(p,0)!=123)continue;
+  unsigned sections=BWORD(p,0x10),text=BWORD(sections,8)&~3u,size=BWORD(sections,12);
+  if(size>=32&&caller>=text+24&&caller-text<=size-8){base=text;break;}
+ }
+ if(!base)return 0;
+ /* Both native clear branches share a getAttr call in the preceding loop.
+  * Resolve it using the original bit tests (STR_COL, STR_ENT), so regional
+  * register allocation/branch displacements do not matter. */
+ unsigned attrfn=0;
+ for(unsigned a=caller-16;a>=base&&caller-a<=0x200;a-=4){
+  unsigned op=BWORD(a,0);
+  if((op&0xfc000003u)!=0x48000001u||BWORD(a,4)!=0x546007ffu||
+     (BWORD(a,8)&0xffff0003u)!=0x40820000u||BWORD(a,12)!=0x5460077bu)continue;
+  attrfn=a+((int)((op&0x03fffffcu)<<6)>>6);break;
+ }
+ unsigned attrs=BWORD(field,0x24);
+ if(!attrs||attrfn<0x80004000u||attrfn>=0x80766000u||
+    (BCALL(attrfn,unsigned(*)(unsigned,int,int))(attrs,x,z)&7)!=2)return 0;
+ /* Only STR_DEL/STR_INS ground qualifies. Native collision and entrances
+  * retain their usual cleanup path, as do ordinary dropped items. */
+ unsigned short*tile=BCALL(0x8008c850,unsigned short*(*)(unsigned,unsigned,unsigned,unsigned))(field,x,z,0);
+ if(!tile)return 0;
+ unsigned item=*tile;
+ if((item&3)==3&&rotation_bitm(item))return 1;
+ /* Recover a previously erased marker, never overwrite another item. */
+ if(item!=0xfff1||!BRIDGE->native_items)return 0;
+ item=((unsigned short*)BRIDGE->native_items)[index];
+ if(!rotation_bitm(item))return 0;
+ unsigned short tag=(item&0xfffc)|3;
+ return BCALL(0x8008c970,int(*)(unsigned,const unsigned short*,int,int,int))(field,&tag,x,z,0);
+}
+/* A missing foreground marker is not a free tile. Reserve the entire saved
+ * footprint until the building cleanup can restore it. Live markers are
+ * handled by the usual footprint checks (including moves of the same item). */
+static unsigned bridge_rotation_cell_free(unsigned x,unsigned z){
+ if(!BRIDGE->native_items||rotation_index(x,z)<0)return 1;
+ unsigned field=0;
+ for(unsigned dz=0;dz<2;dz++)for(unsigned dx=0;dx<2;dx++){
+  int index=rotation_index(x-dx,z-dz);if(index<0)continue;
+  unsigned item=((unsigned short*)BRIDGE->native_items)[index];if(!item)continue;
+  if(!field)field=BCALL(0x80190c44,unsigned(*)(unsigned))(1);
+  if(!field)return 0;
+  unsigned short*tile=BCALL(0x8008c850,unsigned short*(*)(unsigned,unsigned,unsigned,unsigned))(field,x-dx,z-dz,0);
+  if(tile&&*tile==((item&0xfffc)|3))continue;
+  unsigned char*b=rotation_bitm(item);if(!b)continue;
+  unsigned size=b[0x179]>>4;
+  if(dx<1+(size==2||(size==1&&!(item&1)))&&dz<1+(size==2||(size==1&&(item&1))))return 0;
+ }
+ return 1;
+}
 static int bridge_rotation_allocate(void){
  if(BRIDGE->native_items)return 1;
  unsigned heap=BWORD(0x8074e888,0);if(!heap)return 0;
