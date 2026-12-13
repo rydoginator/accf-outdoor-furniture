@@ -5,6 +5,7 @@ import argparse, re, zipfile, xml.etree.ElementTree as ET
 from build_overlay import build, overlay_writes
 from regional_build import profile, revisions, matches_image, digest_id
 import hashlib
+from riivolution_names import short_manifest_name, short_asset_name, ASSET_ROOT, XML_DIR, PATCH_DIR
 
 
 def main():
@@ -20,7 +21,8 @@ def main():
     patch_tag=tag+'_'+region_key+('_'+channel+'_'+args.local_id if args.local_id else '')
     visible_id=args.local_id if not args.public_release else None
     display='Outdoor Furniture v'+version+(' nightly '+visible_id if visible_id else '')
-    p=args.output;p.mkdir(exist_ok=True,parents=True);assets=p/'patch';assets.mkdir(exist_ok=True)
+    p=args.output; assets=p/ASSET_ROOT/PATCH_DIR; assets.mkdir(exist_ok=True,parents=True)
+    manifests=p/XML_DIR; manifests.mkdir(exist_ok=True,parents=True)
     layout = profile(args.region)
     if layout.get('unsupported'):
         display += ' (untested, unsupported)'
@@ -38,6 +40,7 @@ def main():
     opt=ET.SubElement(sec,'option',{'name':display,'id':'outdoor_furniture_'+tag+'_'+region_key,'default':'1'})
     variants=[(patch_tag,'Enabled',args.payload.read_bytes() if args.payload else None)]
     results={}
+    generated_assets = set()
     for pid,label,payload in variants:
         if payload is None:
             import base64,zlib
@@ -48,19 +51,23 @@ def main():
         if orig is not None:
             results[pid] = build(orig,payload)[0]
         choice=ET.SubElement(opt,'choice',{'name':label});ET.SubElement(choice,'patch',{'id':pid})
-        patch=ET.SubElement(root,'patch',{'id':pid})
+        patch=ET.SubElement(root,'patch',{'id':pid,'root':'/'+ASSET_ROOT})
         for offset,data in sorted(writes.items()):
             append = offset == layout['size']
-            name = f'{pid}_payload.bin' if append else f'{pid}_{offset:08X}.bin'
-            (assets/name).write_bytes(data)
-            ET.SubElement(patch,'file',{'disc':'main.dol','external':'patch/'+name,'offset':hex(offset),'resize':str(append).lower()})
+            name = short_asset_name(region_key, offset, data)
+            target = assets / name
+            if name in generated_assets or (target.exists() and target.read_bytes() != data):
+                raise ValueError('Short patch filename collision: ' + name)
+            generated_assets.add(name)
+            target.write_bytes(data)
+            ET.SubElement(patch,'file',{'disc':'main.dol','external':PATCH_DIR+'/'+name,'offset':hex(offset),'resize':str(append).lower()})
     ET.SubElement(opt,'choice',{'name':'Disabled'})
-    ET.indent(root);xml=p/('OutdoorFurnitureV'+version+'-'+region_key+('-nightly-'+visible_id if visible_id else '')+'.xml');ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
+    ET.indent(root);xml=manifests/short_manifest_name(region_key);ET.ElementTree(root).write(xml,encoding='utf-8',xml_declaration=True)
     for patch in ET.parse(xml).findall('./patch'):
         if orig is None: continue
         check=bytearray(orig)
         for f in patch.findall('file'):
-            data=(p/f.get('external')).read_bytes();offset=int(f.get('offset'),0);check[offset:offset+len(data)]=data
+            data=(p/ASSET_ROOT/f.get('external')).read_bytes();offset=int(f.get('offset'),0);check[offset:offset+len(data)]=data
         assert bytes(check)==results[patch.get('id')]
         print(f'PASS: reconstructed {patch.get("id")} DOL overlay, MEM1 reservation ends at {end:08X}')
     readme_path=args.readme or Path(__file__).resolve().parent.parent/'README.md'
@@ -69,10 +76,12 @@ def main():
     if visible_id: readme='Nightly build '+visible_id+'; gameplay QC pending. Public version remains v'+version+'.\n\n'+readme
     if layout.get('unsupported'):
         readme = args.region + ' is untested and unsupported. Hook offsets are inferred from cf-decomp maps.\n\n' + readme
-    (p/'README.txt').write_text(readme,encoding='utf-8')
+    readme = ('Installation: extract both riivolution/ and outfurn/ to the SD card root '
+              'or Dolphin Load/Riivolution directory. Keep the folders side by side.\n\n' + readme)
+    (p/ASSET_ROOT/'README.txt').write_text(readme,encoding='utf-8')
     archive=Path(str(p)+'.zip')
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(p.rglob('*')):
+        for f in sorted([xml, p/ASSET_ROOT/'README.txt', *(assets/name for name in generated_assets)]):
             if f.is_file():
                 entry=zipfile.ZipInfo(f.relative_to(p).as_posix(),date_time=(1980,1,1,0,0,0))
                 entry.compress_type=zipfile.ZIP_DEFLATED

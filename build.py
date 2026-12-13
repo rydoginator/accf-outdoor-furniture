@@ -12,6 +12,8 @@ import zipfile
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+import xml.etree.ElementTree as ET
+from src.riivolution_names import ASSET_ROOT, XML_DIR, PATCH_DIR
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT / 'src'
@@ -52,10 +54,23 @@ def package_name(version, region, public, build_id):
     return f'ACCF_OutdoorFurniture_v{version}{region_suffix}{channel_suffix}'
 
 
+def clean_dist(output):
+    """Reset the repository's dist directory, never arbitrary output paths."""
+    dist = ROOT / 'dist'
+    if output != dist.resolve():
+        return
+    if (dist.is_symlink() or getattr(dist, 'is_junction', lambda: False)()
+            or dist.resolve() != dist):
+        raise ValueError('Refusing to clean a linked dist directory')
+    if dist.exists():
+        shutil.rmtree(dist)
+    dist.mkdir(parents=True, exist_ok=True)
+    print('Cleaned:', dist, flush=True)
+
+
 def pack_all_regions(output, version, regions, public, build_id):
     """Combine only the requested batch's verified regional packages."""
     from install import package_files, region_key
-    import xml.etree.ElementTree as ET
     suffix = '' if public else '-nightly-' + build_id
     archive = output / f'ACCF_OutdoorFurniture_v{version}{suffix}-all-regions.zip'
     with tempfile.TemporaryDirectory(dir=output) as temp:
@@ -71,13 +86,16 @@ def pack_all_regions(output, version, regions, public, build_id):
                         or info.get('build_id') != ('local-' if public else 'nightly-') + build_id
                         or region_key(ET.parse(xml)) != target):
                     raise ValueError(f'Unexpected release package for {region}')
-                for source, relative in [(xml, Path(xml.name)), *assets]:
+                for source, relative in [(xml, xml.relative_to(package)), *assets]:
                     name = relative.as_posix()
                     if name.casefold() in names:
                         raise ValueError(f'Duplicate release path {name}')
                     names.add(name.casefold())
                     release.write(source, name)
-            release.write(ROOT / 'README.md', 'README.txt')
+            release.writestr(f'{ASSET_ROOT}/README.txt',
+                'Installation: extract both riivolution/ and outfurn/ to the SD card root '
+                'or Dolphin Load/Riivolution directory. Keep the folders side by side.\n\n'
+                + (ROOT / 'README.md').read_text(encoding='utf-8'))
         staged.replace(archive)
     print('All-regions ZIP:', archive)
 
@@ -96,6 +114,7 @@ def main():
     p.add_argument('--test-only', action='store_true')
     p.add_argument('--public', dest='public_release', action='store_true', help='Use hash-free public version labels and package names; does not publish or change VERSION')
     p.add_argument('--build-id', help=argparse.SUPPRESS)
+    p.add_argument('--batch-child', action='store_true', help=argparse.SUPPRESS)
     regions = tuple(json.loads((SOURCE/'region_profiles.json').read_text()))
     selection = p.add_mutually_exclusive_group()
     selection.add_argument('--region', choices=regions, default='RUUE01')
@@ -109,12 +128,15 @@ def main():
     build_id = a.build_id or hashlib.sha256(built_at_utc.encode('ascii')).hexdigest()[:8]
     if not re.fullmatch(r'[0-9a-f]{8}', build_id):
         p.error('Build ID must be eight lowercase hex digits')
+    if a.batch_child and (not a.build_id or a.all_regions or a.test_only):
+        p.error('--batch-child is reserved for regional builds within an all-regions batch')
     if a.all_regions:
         if a.dol or a.rels or a.test_only or a.build_id:
             p.error('Select one region for reference-file verification or an explicit build ID')
+        clean_dist(a.output.resolve())
         common = [arg for arg in sys.argv[1:] if arg != '--all-regions']
         for region in regions:
-            run(sys.executable, ROOT/'build.py', *common, '--region', region, '--build-id', build_id)
+            run(sys.executable, ROOT/'build.py', *common, '--region', region, '--build-id', build_id, '--batch-child')
         pack_all_regions(a.output.resolve(), version, regions, a.public_release, build_id)
         return
     references = a.dol is not None or a.rels is not None
@@ -170,6 +192,8 @@ def main():
     output = a.output.resolve()
     if output in (ROOT, SOURCE) or output in ROOT.parents:
         raise ValueError('Output must not replace the repository root or source directory')
+    if not a.batch_child:
+        clean_dist(output)
     with tempfile.TemporaryDirectory(prefix='outdoor-furniture-') as tmp:
         staging = Path(tmp) / 'src'
         shutil.copytree(SOURCE, staging, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', 'payload.bin', 'payload.lz', 'hooks.bin'))
@@ -193,7 +217,29 @@ def main():
             package_args.append('--public')
         run(sys.executable, staging / 'make_riivolution.py', release_dir, '--region', a.region, *package_args)
         if references:
-            run(sys.executable, TEST_DIR / 'test_regional_package.py', release_dir, a.dol, a.rels)
+            # The existing native verification script expects a flat package.
+            # Resolve the actual XML root and its assets into a temporary view;
+            # no files from that view are distributed.
+            verification_dir = Path(tmp) / 'verify-package'
+            verification_dir.mkdir()
+            manifests = list((release_dir / XML_DIR).glob('*.xml'))
+            if len(manifests) != 1:
+                raise ValueError('Expected exactly one regional manifest')
+            tree = ET.parse(manifests[0])
+            for patch in tree.findall('./patch'):
+                if patch.get('root') != '/' + ASSET_ROOT:
+                    raise ValueError('Invalid patch root during reference verification')
+                for entry in patch.findall('file'):
+                    external = entry.get('external', '')
+                    if not re.fullmatch(r'patch/o[a-z2-7]{7}\.bin', external):
+                        raise ValueError('Invalid patch path during reference verification')
+                    source = release_dir / ASSET_ROOT / external
+                    dest = verification_dir / external
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(source, dest)
+                patch.attrib.pop('root')
+            tree.write(verification_dir / manifests[0].name, encoding='utf-8', xml_declaration=True)
+            run(sys.executable, TEST_DIR / 'test_regional_package.py', verification_dir, a.dol, a.rels)
         destination = output / release_dir.name
         output.mkdir(parents=True, exist_ok=True)
         if destination.exists():
@@ -217,7 +263,7 @@ def main():
                 'rotation_storage': 'native item IDs in v2 ROT1 sidecar banks; legacy rotations migrated',
                 'verification': ('untested and unsupported; inferred offsets' if regional.get('unsupported') else 'regional source build; gameplay QC pending')}
         with zipfile.ZipFile(output / archive.name, 'a', zipfile.ZIP_DEFLATED) as package:
-            package.writestr('build-info.json', json.dumps(info, indent=2) + '\n')
+            package.writestr(f'{ASSET_ROOT}/build-info.json', json.dumps(info, indent=2) + '\n')
         info['archive_sha256'] = sha256(output / archive.name)
         (destination / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
         sys.path.insert(0, str(ROOT / 'qc'))
@@ -227,6 +273,7 @@ def main():
                        'ON CONFLICT(version) DO UPDATE SET artifact=excluded.artifact',
                        (version, info['built_at_utc'], archive.name))
             db.commit()
+        # Do not write qc/builds.json. Install discovers packages from dist/.
     print('PASS:', output / archive.name)
 
 

@@ -10,6 +10,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+from src.riivolution_names import short_manifest_name, short_asset_name, ASSET_ROOT, XML_DIR, PATCH_DIR
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_DEST = Path.home() / 'Documents' / 'Dolphin Emulator' / 'Load' / 'Riivolution'
@@ -60,7 +61,8 @@ def package_files(package):
     public = kind == 'public'
     if not public and (channel, kind) not in (('local', 'private'), ('nightly', 'nightly')):
         raise ValueError('Unexpected build channel')
-    manifests = list(package.glob('OutdoorFurnitureV*.xml'))
+    manifests = [p for p in [*package.glob('*.xml'), *(package / XML_DIR).glob('*.xml')]
+                 if p.name.startswith('OutdoorFurnitureV') or re.fullmatch(r'OF[EJPK][0-9]{2}\.xml', p.name)]
     if len(manifests) != 1:
         raise ValueError('Expected one Outdoor Furniture manifest per regional package')
     xml, = manifests
@@ -70,7 +72,8 @@ def package_files(package):
         raise ValueError('Invalid game or revision in Riivolution manifest')
     suffix = '' if public else f'-{channel}-{build_id}'
     legacy = xml.name == f'OutdoorFurnitureV{version}{suffix}.xml'
-    if not legacy and xml.name != f'OutdoorFurnitureV{version}-{region}{suffix}.xml':
+    compact = xml.name == short_manifest_name(region)
+    if not compact and not legacy and xml.name != f'OutdoorFurnitureV{version}-{region}{suffix}.xml':
         raise ValueError('Manifest filename disagrees with its target or build metadata')
     tag = 'v' + version.replace('.', '')
     namespace = tag if legacy else f'{tag}_{region}'
@@ -81,17 +84,41 @@ def package_files(package):
             choices[1].get('name') != 'Disabled' or default != 1 or
             choices[0].find('./patch') is None or choices[1].find('./patch') is not None):
         raise ValueError('Riivolution must default to its first, Enabled choice and retain the Disabled choice')
+    nested = xml.parent == package / XML_DIR
+    patches = tree.findall('./patch')
+    if not patches or any(p.get('root', '') != ('/' + ASSET_ROOT if nested else '') for p in patches):
+        raise ValueError('Unexpected Riivolution patch root')
+    if nested and not compact:
+        raise ValueError('Nested packages require compact manifest names')
+    asset_base = package / ASSET_ROOT if nested else package
     files = []
+    seen = set()
+    payloads = 0
     asset_channel = 'local' if public else channel
     for entry in tree.findall('./patch/file'):
         external = entry.get('external', '')
-        if not re.fullmatch(rf'patch/{namespace}_{asset_channel}_{build_id}_(?:[0-9A-F]{{8}}|payload)\.bin', external):
-            raise ValueError('Unsafe or unexpected patch path: ' + external)
-        source = package / external
-        if not source.is_file() or source.resolve().parent != (package / 'patch').resolve():
+        pattern = (r'patch/o[a-z2-7]{7}\.bin' if compact else
+                   rf'patch/{namespace}_{asset_channel}_{build_id}_(?:[0-9A-F]{{8}}|payload)\.bin')
+        if not re.fullmatch(pattern, external) or external.casefold() in seen:
+            raise ValueError('Unsafe, duplicate or unexpected patch path: ' + external)
+        seen.add(external.casefold())
+        source = asset_base / external
+        if not source.is_file() or source.resolve().parent != (asset_base / PATCH_DIR).resolve():
             raise ValueError('Missing patch asset: ' + external)
-        files.append((source, Path(external)))
-    if not files or not any(rel.name.endswith('_payload.bin') for _, rel in files):
+        if compact:
+            try:
+                offset = int(entry.get('offset', ''), 0)
+            except ValueError as exc:
+                raise ValueError('Invalid patch offset: ' + external) from exc
+            if source.name != short_asset_name(region, offset, source.read_bytes()):
+                raise ValueError('Patch asset contents or offset do not match filename: ' + external)
+            if entry.get('resize') not in ('true', 'false'):
+                raise ValueError('Invalid patch resize flag: ' + external)
+            payloads += entry.get('resize') == 'true'
+        else:
+            payloads += source.name.endswith('_payload.bin')
+        files.append((source, source.relative_to(package)))
+    if not files or payloads != 1:
         raise ValueError('Package has no complete payload')
     if tree.find('./options/section/option').get('id') != 'outdoor_furniture_' + namespace:
         raise ValueError('Unexpected Riivolution option ID')
@@ -104,42 +131,50 @@ def package_files(package):
 def install(package, destination, dry_run=False, backup_dir=None):
     """Copy a validated patch into Dolphin and atomically replace its XML entry."""
     info, xml, files = package_files(package)
-    target = destination
-    duplicate_roots = []
-    if target.name.lower() == 'riivolution' and (target / 'riivolution').is_dir():
-        duplicate_roots.append(target)
-        target = target / 'riivolution'
-    elif target.name.lower() == 'riivolution' and target.parent.name.lower() == 'riivolution':
-        duplicate_roots.append(target.parent)
-    if not destination.is_dir() or not target.is_dir():
-        raise ValueError('Dolphin Riivolution directory not found: ' + str(destination))
-    patch_dir = target / 'patch'
+    # Accept either the SD-style root or its nested riivolution XML folder.
+    root = destination
+    if root.name.lower() == XML_DIR and root.parent.name.lower() == XML_DIR:
+        root = root.parent
+    if not root.is_dir():
+        raise ValueError('Riivolution root not found: ' + str(root))
+    nested = xml.parent == package / XML_DIR
+    target = root / XML_DIR if nested or (root / XML_DIR).is_dir() else root
+    duplicate_roots = [p for p in (root, root / XML_DIR) if p != target and p.is_dir()]
+    asset_destination = root if nested else target
+    patch_dir = asset_destination / ASSET_ROOT / PATCH_DIR if nested else asset_destination / PATCH_DIR
     if patch_dir.exists() and not patch_dir.is_dir():
         raise ValueError('Patch path is not a directory: ' + str(patch_dir))
     region = region_key(ET.parse(xml))
-    final_xml = target / f'OutdoorFurnitureV{info["version"]}-{region}.xml'
+    final_xml = target / short_manifest_name(region)
+    if final_xml.exists():
+        existing_tree = ET.parse(final_xml)
+        existing_option = existing_tree.find('./options/section/option')
+        if (region_key(existing_tree) != region or existing_option is None or
+                not re.fullmatch(r'outdoor_furniture_v[0-9]+(?:_RUU[EJPK]01_[0-9]{2})?', existing_option.get('id', ''))):
+            raise ValueError('Refusing to replace unrelated XML: ' + str(final_xml))
     for source, relative in files:
-        existing = target / relative
+        existing = asset_destination / relative
         if existing.exists() and sha256(existing) != sha256(source):
             raise ValueError('Existing patch file differs: ' + str(existing))
     if dry_run:
         print(f'DRY RUN: would install {info["build_id"]} to {final_xml} with {len(files)} patch assets')
         return
+    target.mkdir(parents=True, exist_ok=True)
     patch_dir.mkdir(parents=True, exist_ok=True)
     for source, relative in files:
-        installed = target / relative
+        installed = asset_destination / relative
         if not installed.exists():
             shutil.copy2(source, installed)
         if sha256(installed) != sha256(source):
             raise IOError('Patch copy failed verification: ' + str(installed))
     for scan_root in [target, *duplicate_roots]:
-        for older in scan_root.glob('OutdoorFurnitureV*.xml'):
+        for older in scan_root.glob('*.xml'):
             if older == final_xml:
                 continue
             try:
                 tree = ET.parse(older)
                 option = tree.find('./options/section/option')
-            except ET.ParseError:
+            except (OSError, ET.ParseError):
                 continue
             if option is None or not re.fullmatch(r'outdoor_furniture_v[0-9]+(?:_RUU[EJPK]01_[0-9]{2})?', option.get('id', '')):
                 continue
