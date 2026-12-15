@@ -27,7 +27,7 @@ def overlay_writes(layout, raw, debug=False):
     sidecar = SIDECAR_CODE + shift
     table_addr = 0x80770e00 + shift
     sound_heap = 0x807711a0 + shift
-    limit_addr = 0x80820000 + shift
+    limit_addr = 0x80821000 + shift  # reserve the actual aligned end, not the full cap
     if debug:
         # Diagnostic-only cap. The same early OSSetMEM1ArenaLo hook reserves
         # the exact aligned section end before native heap initialization.

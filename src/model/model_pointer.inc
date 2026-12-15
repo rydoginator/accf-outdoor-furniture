@@ -46,64 +46,85 @@ static u32 pointer_bl(u32 call,u32 target){
  s32 d=(s32)(target-call);
  return (d&3)||d<-(1<<25)||d>=(1<<25)?0:0x48000001u|((u32)d&0x03fffffcu);
 }
-/* Native shovel impact dispatch: the occupied-tile and secondary-tile
- * bounce branches normally play SE_Boyon (0x17af). Replace only their
- * audio call when the native shovel target is a solid outdoor furniture
- * cell. Keep the original reaction, timing, tool and terrain handling.
- * The PAL player REL contains the same native SE_ScoopHit (0x1804)
- * call next to SE_ScoopHit_Extra (0x1805). No sound bank or new timer. */
-static void shovel_furniture_bounce(void *player,u32 sound,u32 extra) __attribute__((used,noinline));
+/* Native shovel swing classification (state 0x3e) runs before the
+ * state 0x3f initializer allocates a foreground dig request. Use the
+ * game's existing hard-obstacle result (7 -> state 0x41, anim 0x44)
+ * rather than rejecting a hole after state 0x40 has started. */
 static u32 shovel_bl_target(u32 call){
  u32 word=WORD(call,0);
  if((word&0xfc000003u)!=0x48000001u)return 0;
  return call+((s32)((word&0x03fffffcu)<<6)>>6);
 }
-static void shovel_furniture_bounce(void *player,u32 sound,u32 extra){
- u32 call=(u32)__builtin_return_address(0)-4;
- /* The first bounce branch has a skip over the hard-impact branch;
-  * the second falls directly into the epilogue. Both share the earlier
-  * unmodified bounce call and the native hard-impact playback function. */
- u32 hit=WORD(call,16)==0x48000050u?call+0x34:call-0x1c;
- u32 fallback=shovel_bl_target(hit-0x100),impact=shovel_bl_target(hit);
+static u16 *shovel_furniture_tile(void *player){
+ if(!town())return 0;
  Cache *c=*(Cache**)(0x80810000u+12);
- if(sound==0x17afu&&impact&&c&&mem((u32)c)&&town()){
-  int x=(s32)WORD(player,0x2190),z=(s32)WORD(player,0x2194);
-  void *field=FN(0x80190c44,void*(*)(int))(1);
-  int a[2]={x,z},buried;
-  u16 *tile=resolve_collision_anchor(c,field,x,z,a,&buried);
-  if(tile&&!furniture_walk_on(*tile)&&native_interactable(a[0],a[1])){
-   ((void(*)(void*,u32))impact)(player,extra?0x1805u:0x1804u);
-   return;
-  }
- }
- if(fallback)((void(*)(void*,u32))fallback)(player,sound);
+ if(c&&!mem((u32)c))c=0;
+ int x=(s32)WORD(player,0x2190),z=(s32)WORD(player,0x2194);
+ void *field=FN(0x80190c44,void*(*)(int))(1);
+ u16 *raw=tile_at(field,x,z);
+ if(!raw)return 0;
+ if(footprint(*raw)>=0)return raw;
+ return resolve_secondary(c,field,x,z,0);
 }
-static void install_shovel_sound_hook(u32 base,u32 bytes){
- /* Unique unrelocated instructions around the two native hard-impact
-  * sound selectors. Fail closed if any nearby control flow differs. */
- u32 anchor=of_rel_site(base,bytes,20,0x48000010u,0x7fa3eb78u,0x38801804u);
- if(!anchor||anchor-base<0xe0||anchor-base+0x50>=bytes)return;
- if(WORD(anchor,0)!=0x2c1f0000u||WORD(anchor,4)!=0x41820014u||WORD(anchor,8)!=0x7fa3eb78u||
-    WORD(anchor,12)!=0x38801805u||WORD(anchor,20)!=0x48000010u||
-    WORD(anchor,24)!=0x7fa3eb78u||WORD(anchor,28)!=0x38801804u||
-    WORD(anchor,36)!=0x7fa3eb78u||WORD(anchor,40)!=0x38800013u||
-    WORD(anchor,52)!=0x7fa3eb78u||WORD(anchor,56)!=0x388017afu||
-    WORD(anchor,64)!=0x7fa3eb78u||WORD(anchor,68)!=0x38800014u||
-    WORD(anchor-0x1c,0)!=0x7fa3eb78u||WORD(anchor-0x18,0)!=0x388017afu||
-    WORD(anchor-4,0)!=0x48000050u)return;
- u32 first=anchor-0x14,second=anchor+60;
- u32 hit=anchor+32,normal=shovel_bl_target(hit-0x100),hard=shovel_bl_target(hit);
- if(!normal||!hard||normal<base||hard<base||normal-base>bytes-8||hard-base>bytes-8||
-    WORD(normal,0)!=0x386301ccu||WORD(hard,0)!=((0x8003u<<16)|0x2270u)||
-    shovel_bl_target(anchor+16)!=hard||WORD(hit-0x104,0)!=0x388017afu)return;
- u32 stub;
- __asm__ volatile("bl 1f\n mr 5,31\n b shovel_furniture_bounce\n1: mflr %0":"=r"(stub)::"lr","memory");
- u32 patch1=pointer_bl(first,stub),patch2=pointer_bl(second,stub);
- if(!patch1||!patch2||
-    (WORD(first,0)!=pointer_bl(first,normal)&&WORD(first,0)!=patch1)||
-    (WORD(second,0)!=pointer_bl(second,normal)&&WORD(second,0)!=patch2))return;
- if(WORD(first,0)!=patch1){WORD(first,0)=patch1;display_flush(first);}
- if(WORD(second,0)!=patch2){WORD(second,0)=patch2;display_flush(second);}
+static void shovel_classify(void *player) __attribute__((used,noinline));
+static void shovel_classify(void *player){
+ u32 call=(u32)__builtin_return_address(0)-4;
+ /* Preserve native target calculation, tool state and terrain checks. */
+ FN(call+0x560u,void(*)(void*))(player);
+ /* 9 = valid flat-ground dig. Other outcomes (actor, water, slope)
+  * retain their native priority. 7 selects the native obstacle swing
+  * before the dig request can be allocated. */
+ if(WORD(player,0x2208)==9u&&shovel_furniture_tile(player))
+  WORD(player,0x2208)=7u;
+}
+/* The existing state-0x41 animation calls this native impact routine
+ * twice at its own animation markers. For furniture, suppress the early
+ * ground interaction and use the exact native hard-impact sound and
+ * reaction calls at the second marker. No extra sound in the dig path. */
+static void shovel_hit(void *player,u32 phase,u32 extra) __attribute__((used,noinline));
+static void shovel_hit(void *player,u32 phase,u32 extra){
+ u32 call=(u32)__builtin_return_address(0)-4;
+ u32 original=call-(phase?0xa23cu:0xa1ecu);
+ if(shovel_furniture_tile(player)){
+  if(phase==1u){
+   FN(original-0x3f24u,void(*)(void*,u32))(player,extra?0x1805u:0x1804u);
+   FN(original+0x21b48u,void(*)(void*,u32))(player,19u);
+  }
+  return;
+ }
+ FN(original,void(*)(void*,u32,u32))(player,phase,extra);
+}
+static void install_shovel_hooks(u32 base,u32 bytes){
+ /* Match the classifier caller, not an absolute REL load address. */
+ u32 call=of_rel_site(base,bytes,4,0x801f2208u,0x2c000009u,0x40820018u);
+ if(!call||call-base<0x100u||call-base+0xb5cu>=bytes)return;
+ u32 classify=call+0x560u;
+ u32 hit0=call+0xb08u,hit1=call+0xb58u,impact=call-0x96e4u;
+ if(call-base<0x96e4u||WORD(call,-4)!=0x7fe3fb78u||
+    WORD(call,4)!=((0x801fu<<16)|0x2208u)||WORD(call,8)!=0x2c000009u||
+    WORD(call,12)!=0x40820018u||WORD(classify,0)!=0x9421ffc0u||
+    WORD(classify,0x14)!=((0x8003u<<16)|0x2208u)||WORD(classify,0x1c)!=0x2c00000au||
+    WORD(classify,0x190)!=0x38000009u||WORD(classify,0x198)!=0x901f2208u||
+    WORD(hit0,-12)!=0x3805ffffu||WORD(hit0,-8)!=0x7c000034u||
+    WORD(hit0,-4)!=0x5405d97eu||WORD(hit0,4)!=0x48000080u||
+    WORD(hit1,-16)!=0x38800001u||WORD(hit1,-4)!=0x5405d97eu||WORD(hit1,4)!=0x48000030u||
+    WORD(impact,0)!=0x9421ffd0u||WORD(impact,0x138)!=0x38801804u||
+    shovel_bl_target(impact+0x13c)!=impact-0x3f24u||
+    shovel_bl_target(impact+0x148)!=impact+0x21b48u||WORD(impact,0x144)!=0x38800013u)return;
+ /* Verify the exact stock result-to-state mapping and its request
+  * allocation guard: 9 allocates; 7 branches to state 0x41. */
+ if(WORD(call,0x780)!=0x2c000009u||WORD(call,0x784)!=0x4082002cu||
+    WORD(call,0x828)!=0x7fc3f378u||WORD(call,0x82c)!=0x38800041u)return;
+ u32 stubs;
+ __asm__ volatile("bl 1f\n b shovel_classify\n b shovel_hit\n1: mflr %0":"=r"(stubs)::"lr","memory");
+ u32 pc=pointer_bl(call,stubs),p0=pointer_bl(hit0,stubs+4),p1=pointer_bl(hit1,stubs+4);
+ if(!pc||!p0||!p1||
+    (WORD(call,0)!=pointer_bl(call,classify)&&WORD(call,0)!=pc)||
+    (WORD(hit0,0)!=pointer_bl(hit0,impact)&&WORD(hit0,0)!=p0)||
+    (WORD(hit1,0)!=pointer_bl(hit1,impact)&&WORD(hit1,0)!=p1))return;
+ if(WORD(call,0)!=pc){WORD(call,0)=pc;display_flush(call);}
+ if(WORD(hit0,0)!=p0){WORD(hit0,0)=p0;display_flush(hit0);}
+ if(WORD(hit1,0)!=p1){WORD(hit1,0)=p1;display_flush(hit1);}
 }
 static int install_pointer_hooks(u32 base){
  u32 table;
@@ -173,7 +194,7 @@ static void install_grab_hook(Cache *c){
    WORD(chair,8)=waiter;c->chair_wait_hook=1;
   }
   if(!install_pickup_hooks(base))return;
-  install_shovel_sound_hook(base,WORD(st,12));
+  install_shovel_hooks(base,WORD(st,12));
   if(c->player_rel!=base)c->pointer_hooks=0;
   c->player_rel=base;if(!c->pointer_hooks||WORD(base,0xd04)==0x4802bb0du)c->pointer_hooks=install_pointer_hooks(base);return;
  }
