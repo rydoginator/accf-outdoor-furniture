@@ -70,7 +70,7 @@ static void __attribute__((used,noinline)) pointer_debug_hud_callback(void*node)
  char text[512];
  DBG(0x8045571c,int(*)(char*,u32,const char*,...))(text,sizeof(text),fmt,
      free>>10,used>>10,largest>>10,active,actors,processes,
-     c->furniture_count,c->furniture_peak,MODEL_DIAG[4],WORD(0x80808400u,12),WORD(0x80808400u,16),voices,
+     c->furniture_count,c->furniture_peak,MODEL_DIAG[4],WORD(0x8080c000u,12),WORD(0x8080c000u,16),voices,
      mem(bg)?WORD(bg,0x98):0,mem(song)?WORD(song,0x98):0,gyroids,
      c->tv_active,c->inst_live,c->box_live,c->debug_self_active,c->debug_pad,c->debug_ray,c->debug_confirm,
      lo[0],lo[1],lo[2],hi[0],hi[1],hi[2],c->grab_step,c->rest_phase);

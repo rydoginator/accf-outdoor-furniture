@@ -46,6 +46,65 @@ static u32 pointer_bl(u32 call,u32 target){
  s32 d=(s32)(target-call);
  return (d&3)||d<-(1<<25)||d>=(1<<25)?0:0x48000001u|((u32)d&0x03fffffcu);
 }
+/* Native shovel impact dispatch: the occupied-tile and secondary-tile
+ * bounce branches normally play SE_Boyon (0x17af). Replace only their
+ * audio call when the native shovel target is a solid outdoor furniture
+ * cell. Keep the original reaction, timing, tool and terrain handling.
+ * The PAL player REL contains the same native SE_ScoopHit (0x1804)
+ * call next to SE_ScoopHit_Extra (0x1805). No sound bank or new timer. */
+static void shovel_furniture_bounce(void *player,u32 sound,u32 extra) __attribute__((used,noinline));
+static u32 shovel_bl_target(u32 call){
+ u32 word=WORD(call,0);
+ if((word&0xfc000003u)!=0x48000001u)return 0;
+ return call+((s32)((word&0x03fffffcu)<<6)>>6);
+}
+static void shovel_furniture_bounce(void *player,u32 sound,u32 extra){
+ u32 call=(u32)__builtin_return_address(0)-4;
+ /* The first bounce branch has a skip over the hard-impact branch;
+  * the second falls directly into the epilogue. Both share the earlier
+  * unmodified bounce call and the native hard-impact playback function. */
+ u32 hit=WORD(call,16)==0x48000050u?call+0x34:call-0x1c;
+ u32 fallback=shovel_bl_target(hit-0x100),impact=shovel_bl_target(hit);
+ Cache *c=*(Cache**)(0x80810000u+12);
+ if(sound==0x17afu&&impact&&c&&mem((u32)c)&&town()){
+  int x=(s32)WORD(player,0x2190),z=(s32)WORD(player,0x2194);
+  void *field=FN(0x80190c44,void*(*)(int))(1);
+  int a[2]={x,z},buried;
+  u16 *tile=resolve_collision_anchor(c,field,x,z,a,&buried);
+  if(tile&&!furniture_walk_on(*tile)&&native_interactable(a[0],a[1])){
+   ((void(*)(void*,u32))impact)(player,extra?0x1805u:0x1804u);
+   return;
+  }
+ }
+ if(fallback)((void(*)(void*,u32))fallback)(player,sound);
+}
+static void install_shovel_sound_hook(u32 base,u32 bytes){
+ /* Unique unrelocated instructions around the two native hard-impact
+  * sound selectors. Fail closed if any nearby control flow differs. */
+ u32 anchor=of_rel_site(base,bytes,20,0x48000010u,0x7fa3eb78u,0x38801804u);
+ if(!anchor||anchor-base<0xe0||anchor-base+0x50>=bytes)return;
+ if(WORD(anchor,0)!=0x2c1f0000u||WORD(anchor,4)!=0x41820014u||WORD(anchor,8)!=0x7fa3eb78u||
+    WORD(anchor,12)!=0x38801805u||WORD(anchor,20)!=0x48000010u||
+    WORD(anchor,24)!=0x7fa3eb78u||WORD(anchor,28)!=0x38801804u||
+    WORD(anchor,36)!=0x7fa3eb78u||WORD(anchor,40)!=0x38800013u||
+    WORD(anchor,52)!=0x7fa3eb78u||WORD(anchor,56)!=0x388017afu||
+    WORD(anchor,64)!=0x7fa3eb78u||WORD(anchor,68)!=0x38800014u||
+    WORD(anchor-0x1c,0)!=0x7fa3eb78u||WORD(anchor-0x18,0)!=0x388017afu||
+    WORD(anchor-4,0)!=0x48000050u)return;
+ u32 first=anchor-0x14,second=anchor+60;
+ u32 hit=anchor+32,normal=shovel_bl_target(hit-0x100),hard=shovel_bl_target(hit);
+ if(!normal||!hard||normal<base||hard<base||normal-base>bytes-8||hard-base>bytes-8||
+    WORD(normal,0)!=0x386301ccu||WORD(hard,0)!=((0x8003u<<16)|0x2270u)||
+    shovel_bl_target(anchor+16)!=hard||WORD(hit-0x104,0)!=0x388017afu)return;
+ u32 stub;
+ __asm__ volatile("bl 1f\n mr 5,31\n b shovel_furniture_bounce\n1: mflr %0":"=r"(stub)::"lr","memory");
+ u32 patch1=pointer_bl(first,stub),patch2=pointer_bl(second,stub);
+ if(!patch1||!patch2||
+    (WORD(first,0)!=pointer_bl(first,normal)&&WORD(first,0)!=patch1)||
+    (WORD(second,0)!=pointer_bl(second,normal)&&WORD(second,0)!=patch2))return;
+ if(WORD(first,0)!=patch1){WORD(first,0)=patch1;display_flush(first);}
+ if(WORD(second,0)!=patch2){WORD(second,0)=patch2;display_flush(second);}
+}
 static int install_pointer_hooks(u32 base){
  u32 table;
  /* Relative branch stubs, not absolute pointers in the relocated payload. */
@@ -114,6 +173,7 @@ static void install_grab_hook(Cache *c){
    WORD(chair,8)=waiter;c->chair_wait_hook=1;
   }
   if(!install_pickup_hooks(base))return;
+  install_shovel_sound_hook(base,WORD(st,12));
   if(c->player_rel!=base)c->pointer_hooks=0;
   c->player_rel=base;if(!c->pointer_hooks||WORD(base,0xd04)==0x4802bb0du)c->pointer_hooks=install_pointer_hooks(base);return;
  }
@@ -214,15 +274,6 @@ static void pointer_pad(void*p){
  FN(base+0x2c810,void(*)(void*))(p);
  if(held)WORD(p,0x222c)=state;
  c->pointer_decoding=0;
-#ifdef OF_POINTER_DEBUG
- /* The actual native ray winner, not a second custom screen hit test. */
- c->debug_ray=0;
- if(has_pos&&hitfn&&owner){
-  const u8*hit=((const u8*(*)(void))hitfn)();
-  if(hit)c->debug_ray=WORD(hit,4)==0x80000001u&&((void*(*)(const void*))owner)(hit)==p?1:
-                       WORD(hit,4)==(0x80000000u|0x40000u)?2:3;
- }
-#endif
  if(!*(u8*)((u8*)p+0x2302))return;
  if(c_trigger||(!has_pos&&valid==0))c->pointer_current=1;
  else if(c->pointer_decoded&&(WORD(p,0x2274)&0x802u)==0x802u){
@@ -239,9 +290,6 @@ static void pointer_pad(void*p){
    c->pointer_current=3;
   }
  }
-#ifdef OF_POINTER_DEBUG
- c->debug_confirm=c->pointer_current;
-#endif
 }
 static int furniture_start_confirm(Cache*c,void*p,u32 base){
  if(!*(u8*)((u8*)p+0x2303)||(WORD(p,0x2274)&0x10u))return 0;
@@ -251,8 +299,6 @@ static int furniture_start_confirm(Cache*c,void*p,u32 base){
 }
 static int pointer_box_registered(Cache*c){
  for(int i=0;i<10;i++)if(((u8*)c->pointer_box)[i*0x58+0x41])return 1;
- /* Neither box may be freed while on the native dpdTri list. */
- for(int i=0;i<10;i++)if(((u8*)c->debug_self_box)[i*0x58+0x41])return 1;
  return 0;
 }
 /* Use the native box constructor, set and regist routines. The outdoor
@@ -266,9 +312,6 @@ static void pointer_box_update(Cache*c,void*p,u32 base){
     WORD(p,0x2240)!=FN(0x800dcf58,u32(*)(void))())return;
  if(pointer_box_registered(c))return; /* dObjc::calc owns this list until consumed. */
  c->pointer_tile=0;
-#ifdef OF_POINTER_DEBUG
- c->debug_self_active=0;
-#endif
  if(WORD(p,0x222c)>1||c->grab_tile||c->rest_phase||c->music_menu_active||c->music_close_guard)return;
  void*field=FN(0x80190c44,void*(*)(int))(1);
  int a[2];u16*t=grab_target(c,p,1,field,a);if(!t||furniture_walk_on(*t))return;
@@ -289,7 +332,6 @@ static void pointer_box_update(Cache*c,void*p,u32 base){
   }
   if(!ctor)return;
   for(int i=0;i<5;i++)FN(ctor,void(*)(void*))((u8*)c->pointer_box+i*0xb0);
-  for(int i=0;i<5;i++)FN(ctor,void(*)(void*))((u8*)c->debug_self_box+i*0xb0);
   c->pointer_constructed=1;
  }
  int size=footprint(*t);if(size<0)return;
@@ -301,6 +343,9 @@ static void pointer_box_update(Cache*c,void*p,u32 base){
   * Outdoor camera usability: add 8 world units of pointer-only padding
   * on each horizontal edge. Do not change the hold record or collision. */
  int pad=8;
+#ifdef OF_POINTER_DEBUG
+ pad=pointer_debug_adjust(c,base);
+#endif
  ((void(*)(void*,const float*,float,float,float,short,u32,void*,u32))set)
   (c->pointer_box,pos,frame_float((size==0?32:64)+2*pad),
    frame_float((size==2?64:32)+2*pad),height,(short)(rotation<<14),0x80000000u|0x40000u,0,0);
@@ -308,29 +353,8 @@ static void pointer_box_update(Cache*c,void*p,u32 base){
  /* checkPointerTarget only reads mPushAngle (0x38) from this record. */
  *(u16*)((u8*)c->pointer_hold+0x38)=(u16)(((*(u16*)((u8*)p+0x7e)+0x2000u)>>14)<<14);
  c->pointer_tile=t;
- /* Native player OBJ collision starts with radius 16 and height 32
-  * (dAcPlayer_c::create). Add an adjustable pointer-only box around the
-  * player, owned by that player, so checkPointerTarget sees TYPE_PLAYER
-  * and records its own pointer offset. Only near valid facing furniture
-  * with empty hands; normal walking elsewhere and physics are untouched.
-  * The ordinary furniture DPD box above retains its normal 8-unit pad. */
- void*tools=(void*)WORD(p,0xc34);
- if(tools&&FN(0x800ba888,int(*)(void*))(tools)==0){
-  int self_pad=OUTDOOR_SELF_PAD;
 #ifdef OF_POINTER_DEBUG
-  self_pad=pointer_debug_adjust(c,base);
-#endif
-  float width=frame_float(32+2*self_pad);
-  ((void(*)(void*,const float*,float,float,float,short,u32,void*,u32))set)
-   (c->debug_self_box,(const float*)((u8*)p+0x64),width,width,
-    frame_float(32+self_pad),0,0x80000001u,p,0);
-  ((void(*)(void*))reg)(c->debug_self_box);
-#ifdef OF_POINTER_DEBUG
-  c->debug_self_active=1;
-#endif
- }
-#ifdef OF_POINTER_DEBUG
- else c->debug_repeat=0;
+ pointer_debug_report(c,t,a[0],a[1]);
 #endif
 }
 /* Use the original indoor findPutUnit direction order, 48-unit floor reach

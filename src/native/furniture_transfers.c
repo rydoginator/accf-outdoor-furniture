@@ -4,6 +4,7 @@
 typedef struct FurnitureTransfer {
  struct FurnitureTransfer *next;
  unsigned heap,item,x,z,kind,mode,frames,identity,generation,actor_id,rotation,width,depth;
+ unsigned cue_pending,cue_attempts;
  float position[3],scale;
 } FurnitureTransfer;
 enum { TRANSFER_PLACE=1,TRANSFER_REMOVE=2,TRANSFER_NATIVE=1,TRANSFER_MODEL=2 };
@@ -39,12 +40,35 @@ unsigned bridge_transfer_appear_item(unsigned item,unsigned pos){
  unsigned fn=manager?of_rel_site(manager,0x5694,8,0x7c852378u,0x2c060000u,0x4d820020u):0;
  return fn?BCALL(fn,unsigned(*)(unsigned,unsigned))(item,pos):0;
 }
+static int bridge_transfer_audio_prepare(unsigned id);
+/* Explicit cues are owned by the committed visual transition. Native REMOVE
+ * owns its own cue; never add a second one to that state. */
+static void bridge_transfer_cue(FurnitureTransfer*t){
+ if(!t->cue_pending)return;
+ unsigned id=t->kind==TRANSFER_PLACE?0x1839:0x183a;
+ if(!bridge_transfer_audio_prepare(id)){
+  if(++t->cue_attempts>=12)t->cue_pending=0;
+  return;
+ }
+ t->cue_pending=0;
+ if(t->mode==TRANSFER_NATIVE&&t->kind==TRANSFER_PLACE){
+  NativeInstance*p=bridge_transfer_owner(t);
+  unsigned text=bridge_actor_module(),fn=text+0x716c;
+  if(p&&p->actor&&bridge_live(p->actor_id)==p->actor&&text&&text==BRIDGE->actor_text&&
+     BWORD(fn,0)==0x38801839u&&BWORD(fn,4)==0x38630470u&&
+     (BWORD(fn,8)&0xfc000003u)==0x48000000u){
+   BCALL(fn,void(*)(unsigned))(p->actor);return;
+  }
+ }
+ BCALL(0x8000f828,void(*)(unsigned))(id);
+}
 static int bridge_transfer_start(FurnitureTransfer*t){
  /* Prefer the registered actor's native transition; model scaling is fallback. */
  NativeInstance*p=native_find(&BRIDGE->registry,1,t->x,t->z,0);
  if(BRIDGE->installed&&bridge_actor_module()==BRIDGE->actor_text&&BRIDGE->actor_text&&
     p&&p->item==t->item&&p->actor&&p->lifecycle>=NATIVE_CREATING&&p->lifecycle<=NATIVE_ACTIVE&&
     bridge_live(p->actor_id)==p->actor&&(BWORD(p->actor,0x3b4)&8)){
+  bridge_transfer_audio_prepare(t->kind==TRANSFER_PLACE?0x1839:0x183a);
   BRIDGE->suppress_transfer_leaf=1;
   unsigned ok=BCALL(BRIDGE->actor_text+0x2098,unsigned(*)(unsigned,unsigned))(p->actor,t->kind==TRANSFER_PLACE?0:5);
   BRIDGE->suppress_transfer_leaf=0;
@@ -52,13 +76,10 @@ static int bridge_transfer_start(FurnitureTransfer*t){
   if(t->kind==TRANSFER_PLACE){
    /* The real foreground drop already completed the traveling-item phase. */
    BHALF(p->actor,0x3f4)=46;
-   unsigned fn=BRIDGE->actor_text+0x716c;
-   if(BWORD(fn,0)==0x38801839u&&BWORD(fn,4)==0x38630470u&&
-      (BWORD(fn,8)&0xfc000003u)==0x48000000u)BCALL(fn,void(*)(unsigned))(p->actor);
-   else BCALL(0x8000f828,void(*)(unsigned))(0x1839);
+   t->cue_pending=1;
   }
   t->identity=p->identity;t->generation=p->generation;t->actor_id=p->actor_id;
-  t->mode=TRANSFER_NATIVE;p->pinned=1;return 1;
+  t->mode=TRANSFER_NATIVE;p->pinned=1;bridge_transfer_cue(t);return 1;
  }
  return 0;
 }
@@ -74,7 +95,7 @@ static void bridge_transfer_model(FurnitureTransfer*t){
     (BWORD(fn,8)&0xffff0000u)==0x38630000u&&BWORD(fn,12)==0x38c00000u&&
     (BWORD(fn,16)&0xfc000003u)==0x48000000u)
   BCALL(fn,void(*)(unsigned,const float*))(0,t->position);
- BCALL(0x8000f828,void(*)(unsigned))(t->kind==TRANSFER_PLACE?0x1839:0x183a);
+ t->cue_pending=1;bridge_transfer_cue(t);
 }
 static unsigned bridge_transfer_add(unsigned item,unsigned x,unsigned z,unsigned kind){
  if(bridge_transfer_find(item,x,z))return 1;
@@ -149,6 +170,7 @@ unsigned native_bridge_transfer_visual(unsigned entry,float*out,unsigned ready){
 static void bridge_transfer_tick(void){
  FurnitureTransfer**link=(FurnitureTransfer**)&BRIDGE->transfers;
  while(*link){FurnitureTransfer*t=*link;int done=bridge_scene()!=0;
+  if(!done)bridge_transfer_cue(t);
   if(!done&&t->mode==TRANSFER_NATIVE){NativeInstance*p=bridge_transfer_owner(t);
    done=!p||!p->actor_id||bridge_live(p->actor_id)!=p->actor||
       (t->kind==TRANSFER_PLACE&&BWORD(p->actor,0x3ac)==1);

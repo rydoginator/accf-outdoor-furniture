@@ -5,6 +5,8 @@ import argparse, struct, hashlib, base64, zlib
 
 BASE=0x80766000
 SIDECAR_CODE=0x80800240  # after the 6400-bit conflict map and recovery index
+BRIDGE_STATE=0x8080c000  # 0x100-byte header, below the trampoline bank at 0x8080d000
+REGIONAL_GUARD=0x8080e000  # after the trampoline bank, before model code
 ARENA_CALL=0x8037AB10
 ARENA_SET=0x8037BE1C
 ARENA_ORIG=0x4800130D
@@ -54,9 +56,9 @@ def overlay_writes(layout, raw, debug=False):
             stage.extend(bytes(sidecar-base-len(stage)))
             split_layout=True
         if hook_name == 'draw' and split_layout:
-            # The bridge state starts at 0x80808400, inside the existing gap
+            # The bridge state starts at BRIDGE_STATE, inside the existing gap
             # before the native trampoline bank. No additional arena is reserved.
-            if base+len(stage)>(0x80808400 + shift): raise ValueError('Native bridge overlaps its state')
+            if base+len(stage)>(BRIDGE_STATE + shift): raise ValueError('Native bridge overlaps its state')
             stage.extend(bytes((0x80810000 + shift)-base-len(stage)))
         target=base+len(stage)
         struct.pack_into('>I',code,n-4,branch(target+n-4,a+4))
@@ -86,11 +88,25 @@ def overlay_writes(layout, raw, debug=False):
         for address,value,mask in ((0x8000421c,0x3c200000|(layout['stack']>>16),0xffffffff),
                                    (0x80004220,0x60210000|(layout['stack']&65535),0xffffffff)):
             checks.append((address,value,mask))
-        def render(limit):
-            return startup_guard(guard,checks,hooks,resolved['arena_set'],limit)
-        end=(guard+len(render(0))+31)&~31
-        if end>limit_addr:raise ValueError('Startup guard exceeds reserved MEM1 capacity')
-        stage+=render(end)
+        if split_layout:
+            # Store the guarded startup transaction in the reserved zero-filled
+            # gap instead of appending it after the growing model code.
+            guard = REGIONAL_GUARD + shift
+            end = (base + len(stage) + 31) & ~31
+            if end > limit_addr: raise ValueError('Model code exceeds reserved MEM1 capacity')
+            code = startup_guard(guard,checks,hooks,resolved['arena_set'],end)
+            offset = guard - base
+            if guard + len(code) > 0x80810000 + shift:
+                raise ValueError('Startup guard overlaps model code')
+            if offset < 0 or offset + len(code) > len(stage) or any(stage[offset:offset+len(code)]):
+                raise ValueError('Startup guard overlaps existing overlay data')
+            stage[offset:offset+len(code)] = code
+        else:
+            def render(limit):
+                return startup_guard(guard,checks,hooks,resolved['arena_set'],limit)
+            end=(guard+len(render(0))+31)&~31
+            if end>limit_addr:raise ValueError('Startup guard exceeds reserved MEM1 capacity')
+            stage+=render(end)
     else:
         stage+=struct.pack('>6I',
         0x3c800000|((end>>16)&0xffff),  # lis r4,end@h

@@ -21,7 +21,7 @@ typedef struct {
     unsigned transfers,suppress_transfer_leaf;
     unsigned native_items,native_item_heap,native_item_land,placement_plans;
 } NativeBridge;
-#define BRIDGE ((NativeBridge *)0x80808400u)
+#define BRIDGE ((NativeBridge *)0x8080c000u)
 _Static_assert(sizeof(NativeBridge)<0x100,"bridge header bounds");
 typedef unsigned (*BridgeCall)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
 static unsigned bridge_scene(void) { return BCALL(0x80162548,unsigned (*)(void))()&255; }
