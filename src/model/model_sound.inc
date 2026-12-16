@@ -22,14 +22,14 @@ static u32 furniture_sound_id(u16 id,int on){const u16*row=furniture_sound_row(i
  * group 145 (which does not contain the froggy chair's sit/stand sounds). */
 static int seat_audio_prepare(u16 id){
  u16 item=id&0xfffc;u8*b=FN(0x800c27e0,u8*(*)(void*,u16*))(FN(0x800c24cc,void*(*)(void))(),&item);
- if(!b||b[0x166]!=3||b[0x171]<0x0d||b[0x171]>0x12||b[0x173]>=152)return 0;
+ if(!b||b[0x166]!=3||b[0x171]<0x0d||b[0x171]>0x15||b[0x173]>=152)return 0;
  return FN(native_export(36),int(*)(u32))((b[0x171]<<24)|(b[0x173]<<16)|(b[0x172]));
 }
 static int furniture_sound(Cache*c,u16 id,int on){
  u32 se=furniture_sound_id(id,on);if(!se)return 1;
  if(!FN(0x801cfca4,int(*)(u32,u32))(0x805641e0,se)){
   int func=furniture_function(id);
-  if(func>=0x0d&&func<=0x12){if(!seat_audio_prepare(id))return 0;}
+  if(func>=0x0d&&func<=0x15){if(!seat_audio_prepare(id))return 0;}
   else {if(motion_busy(c))return 0;
    c->motion_audio_attempt=0;if(!motion_audio_prepare(c,se))return 0;}
  }

@@ -59,7 +59,16 @@ start:
  .long native_bridge_rotation_tile-start
  .long native_bridge_rotation_get-start
  .long native_bridge_transfer_busy-start
+ /* Existing slot 52: structure foreground protection. Never renumber. */
+ .if (. - start) != (24 + 52 * 4)
+ .error "Sidecar export ABI changed before structure protection"
+ .endif
  .long native_bridge_protect_structure-start
+ /* Append new exports after all existing ones: slots 53 through 56. */
+ .long bridge_stereo_init-start
+ .long bridge_stereo_main-start
+ .long bridge_stereo_delete-start
+ .long bridge_bed_reject-start
 .section .text,"ax"
 .globl bridge_cannon_ground_stub
 bridge_cannon_ground_stub:

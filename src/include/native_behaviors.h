@@ -59,6 +59,6 @@ static int native_behavior_admitted(unsigned function) {
     }
 }
 static int native_render_admitted(unsigned function,unsigned kind) {
-    return kind==12 || native_behavior_admitted(function);
+    return kind==12 || function==0x1f || function==0x20 || native_behavior_admitted(function);
 }
 #endif

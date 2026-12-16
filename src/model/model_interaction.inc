@@ -22,6 +22,23 @@ static int grab_tap_pose(Cache*c,void*p,u32 base){
     !FN(0x802b0a08,int(*)(void*))((u8*)p+0x3c4))return 1;
  return grab_animate(c,p,base,39,1);
 }
+/* Local initFtrGrab/executeFtrGrab use the native position adjustment
+ * import at BE78/BEEC with a 0.5 factor while KAGU_HOLD1 plays.
+ * Outdoor hold records have no indoor target position, so use the existing
+ * adjacent-cell centerline only for partial (off-center) contact. Never
+ * correct the forward axis or run an additional alignment animation. */
+static void grab_contact_align(Cache*c,void*p,u32 base){
+ if(c->grab_hold_x==c->grab_align_x&&c->grab_hold_z==c->grab_align_z)return;
+ /* Verify the original position/target argument instructions before
+  * following the relocated native call; unknown layouts remain stationary. */
+ if(WORD(base,0xbe70)!=0x387d0064u||WORD(base,0xbe74)!=0x389d2068u)return;
+ u32 fn=rel_native_import(base,0xbe78);if(!fn)return;
+ float y=*(float*)((u8*)p+0x68);
+ float pos[3]={c->grab_hold_x,y,c->grab_hold_z};
+ float target[3]={c->grab_align_x,y,c->grab_align_z};
+ ((void(*)(float*,const float*,float))fn)(pos,target,frame_float(1)/frame_float(2));
+ if(c->grab_dx)c->grab_hold_z=pos[2];else c->grab_hold_x=pos[0];
+}
 int rotate_furniture(Cache **cp,void *player,u32 relbase){
  Cache*c=*cp;if(!c||!town()||relbase!=c->player_rel)return 0;
  if(WORD(player,0x2240)!=FN(0x800dcf58,u32(*)(void))())return 0;
@@ -60,6 +77,7 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
   }
   if(c->grab_pause>0&&!c->grab_step){--c->grab_pause;grab_animate(c,player,relbase,39,0);return 1;}
   if(!c->grab_step&&c->grab_frames<GRAB_CLIP_END){
+   grab_contact_align(c,player,relbase);
    /* Native initFtrGrab always starts KAGU_HOLD1, regardless of side.
     * executeFtrGrab waits until frame 5 before the released-button action;
     * a completed clip promotes the grab to HOLD. startHold alone filters
@@ -136,12 +154,12 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
   }
   if(pressed&&c->grab_frames<100000)c->grab_frames++;
   if(!rotation_for(c,tile,1)){grab_release(c,player,relbase);c->a_held=1;return 1;}
-  if(c->grab_frames<GRAB_CLIP_END+10){float t=motion_progress(c->grab_frames-GRAB_CLIP_END,10);
-   c->grab_hold_x=motion_lerp(c->grab_start_x,c->grab_align_x,t);c->grab_hold_z=motion_lerp(c->grab_start_z,c->grab_align_z,t);c->grab_sync=1;
-   if(c->grab_frames==GRAB_CLIP_END+1)c->grab_anim=-1; /* promote one-shot to native loop */
+  /* Transition directly to HOLD; partial-contact alignment runs during
+   * the native one-shot above, never as a separate timed sequence. */
+  if(c->grab_frames==GRAB_CLIP_END+1){
+   c->grab_anim=-1;
    grab_animate(c,player,relbase,39,0);return 1;
   }
-  if(c->grab_frames==GRAB_CLIP_END+10){c->grab_hold_x=c->grab_align_x;c->grab_hold_z=c->grab_align_z;c->grab_sync=1;}
 
   WORD(player,0x88)=0;WORD(player,0x21bc)=0;
   *(u16*)((u8*)player+0x7e)=c->grab_yaw;
@@ -237,13 +255,19 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
  c->grab_yaw=*(u16*)((u8*)player+0x7e);int q=((c->grab_yaw+0x2000u)>>14)&3;
  c->grab_yaw=(u16)(q<<14);c->grab_dx=q==1?1:q==3?-1:0;c->grab_dz=q==0?1:q==2?-1:0;
  c->grab_start_x=c->grab_hold_x=pp[0];c->grab_start_z=c->grab_hold_z=pp[2];
- /* Align with the center of the adjacent tile, not the center of a large dresser. */
- c->grab_align_x=c->grab_dx?pp[0]:frame_float(px*32+16);c->grab_align_z=c->grab_dz?pp[2]:frame_float(pz*32+16);
+ /* Keep the contact position for a centered grab. Only a partial side
+  * contact uses the adjacent tile center; large furniture uses the touched
+  * tile rather than the middle of its entire footprint. */
+ c->grab_align_x=pp[0];c->grab_align_z=pp[2];
+ if(!face_centerline(pp[0],pp[2],px,pz,c->grab_dx,c->grab_dz)){
+  if(c->grab_dx)c->grab_align_z=frame_float(pz*32+16);
+  else c->grab_align_x=frame_float(px*32+16);
+ }
  c->grab_sync=1;c->grab_pause=0;c->grab_commit=0;c->grab_blocked=0;
  grab_hud(1);
  if(WORD(player,0x222c)==1)FN(relbase+0x23de4,void(*)(void*,int))(player,0);
  /* Native initFtrGrab plays the touch pose before startHold checks side. */
- grab_tap_pose(c,player,relbase);
+ if(grab_tap_pose(c,player,relbase))grab_contact_align(c,player,relbase);
  WORD(player,0x88)=0;WORD(player,0x21bc)=0;
  return 1;
 }

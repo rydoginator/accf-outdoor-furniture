@@ -9,6 +9,7 @@ typedef struct NativeInstance {
     unsigned identity, generation, field, actor_id, actor, last_seen;
     unsigned short item, x, z, layer, rotation, width, depth;
     unsigned lifecycle, pinned, failure, resource_slot, switch_state, wanted, model_ready, requested_until, audio_profile, requested_switch;
+    unsigned attempt_tick, state_hint, unwanted_since; /* private, never persisted */
 } NativeInstance;
 typedef struct {
     NativeInstance *instances;
@@ -66,7 +67,7 @@ static NativeInstance *native_at(NativeRegistry *registry, unsigned field,
 }
 
 static int native_recently_visible(NativeInstance *p,unsigned ticks) {
-    return p->pinned || (p->last_seen && ticks-p->last_seen<=30);
+    return p->pinned || (p->last_seen && ticks-p->last_seen<=60);
 }
 
 static unsigned native_priority(NativeInstance *p,unsigned screen_distance,int contact,unsigned ticks) {

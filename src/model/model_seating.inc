@@ -89,6 +89,9 @@ static int rest_begin(Cache*c,void*p,u32 base,u16*tile,int x,int z,int kind,int 
   float rx=seat[0],rz=seat[2];
   c->rest_player=p;c->rest_tile=tile;c->rest_id=*tile;c->rest_x=x;c->rest_z=z;
   c->rest_kind=2;c->rest_phase=NATIVE_BED_ACTIVE;c->rest_roll_tile=0;
+  /* Beds use the same native BITM sound row as chairs. Prepare the
+   * archive before the entry clip; cue once when native BED_WAIT begins. */
+  c->rest_sound_pending=1;seat_audio_prepare(*tile);
   c->rest_seat_x=rx;c->rest_seat_z=rz;c->rest_floor_y=pos[1];c->rest_yaw=yaw;
   c->grab_sync=0;c->grab_player=0;c->grab_commit=0;
   float*target=(float*)((u8*)p+0x2068);
@@ -100,7 +103,7 @@ static int rest_begin(Cache*c,void*p,u32 base,u16*tile,int x,int z,int kind,int 
    * its root exactly once, then initBedWait selects the resting clip. */
   FN(base+0x23de4,void(*)(void*,int))(p,0x2b);
   if(WORD(p,0x222c)==0x2b)return 1;
-  c->rest_phase=0;c->rest_player=0;c->rest_tile=0;return 0;
+  c->rest_phase=0;c->rest_player=0;c->rest_tile=0;c->rest_sound_pending=0;return 0;
  }
  /* Native initSitDown normally backs the hold target away by one unit
   * and waits for the indoor lock. Outdoor field furniture has no indoor
@@ -158,11 +161,11 @@ static int rest_floor_clear(Cache*c,void*field,int x,int z){
  * Use dFtrm_c::getOfsPos for the original angle/offset math. Outdoors the
  * field replaces the indoor unit map; also validate the foot/landing cell
  * because outdoor obstacles and buried items can occupy either half. */
-enum { OUTDOOR_SEAT_BLOCKED, OUTDOOR_SEAT_BED, OUTDOOR_SEAT_FLOOR };
+enum { OUTDOOR_SEAT_BLOCKED, OUTDOOR_SEAT_BED, OUTDOOR_SEAT_FLOOR, OUTDOOR_SEAT_INVALID };
 static int bed_roll_probe(Cache*c,void*field,int dir,int*out,u16**target){
- u32 manager=display_module(115,0x5694);if(!manager||!field)return OUTDOOR_SEAT_BLOCKED;
+ u32 manager=display_module(115,0x5694);if(!manager||!field)return OUTDOOR_SEAT_INVALID;
  u16 *source=tile_at(field,c->rest_x,c->rest_z);
- if(!source||source!=c->rest_tile||*source!=c->rest_id)return OUTDOOR_SEAT_BLOCKED;
+ if(!source||source!=c->rest_tile||*source!=c->rest_id)return OUTDOOR_SEAT_INVALID;
  void(*offset)(float*,const float*,const u16*,float)=FN(manager+0x3374,void(*)(float*,const float*,const u16*,float));
  float pos[3]={c->rest_seat_x,c->rest_floor_y,c->rest_seat_z},root[3],head[3],foot[3];
  u16 side=c->rest_yaw+(dir==1?0x4000u:0xc000u),back=c->rest_yaw+0x8000u;
@@ -254,6 +257,10 @@ void native_bed_wait(Cache**cp,void*p){
  if(!c||!town()||c->rest_phase!=NATIVE_BED_ACTIVE||c->rest_player!=p){
   FN(base+0xdc64,void(*)(void*))(p);return;
  }
+ /* Entry cue belongs to the original bed, never a subsequent roll. */
+ if(c->rest_sound_pending)seat_audio_cue(c,c->rest_id);
+ /* Finish a pending native outward clip before accepting another input. */
+ if(FN(native_export(56),int(*)(void*,u32,int))(p,base,0))return;
  float*pos=(float*)((u8*)p+0x64);
  if(c->rest_roll_tile){
   c->rest_tile=c->rest_roll_tile;c->rest_id=c->rest_roll_id;
@@ -263,9 +270,12 @@ void native_bed_wait(Cache**cp,void*p){
  int dir=FN(base+0x2cf14,int(*)(void*))(p);if(dir!=1&&dir!=3)return;
  void*field=FN(0x80190c44,void*(*)(int))(1);int out[2];u16*t=0;
  int result=bed_roll_probe(c,field,dir,out,&t);
- /* Native executeBedWait does nothing on SEAT_BLOCKED. The blocked-roll
-  * animation belongs to a later rejected hold-list move, not this probe. */
- if(result==OUTDOOR_SEAT_BLOCKED)return;
+ if(result==OUTDOOR_SEAT_INVALID)return;
+ /* Do not replay a delayed entry cue after the player starts rolling. */
+ c->rest_sound_pending=0;
+ if(result==OUTDOOR_SEAT_BLOCKED){
+  FN(native_export(56),int(*)(void*,u32,int))(p,base,dir);return;
+ }
  WORD(p,0x2248)=dir;
  if(result==OUTDOOR_SEAT_BED){
   c->rest_roll_tile=t;c->rest_roll_id=*t;c->rest_roll_x=out[0];c->rest_roll_z=out[1];

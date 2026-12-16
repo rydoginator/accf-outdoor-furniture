@@ -205,6 +205,12 @@ static int tv_native_tick(Cache*c,u32 heap,int program){
 void tv_tick(Cache **cp){
  Cache *c=*cp;if(!c||!town())return;
 #ifdef OF_POINTER_DEBUG
+ c->prev_draw_ticks=c->draw_ticks;c->prev_draw_calls=c->draw_calls;c->prev_fallback=c->draw_fallback;c->prev_native=c->draw_native;
+ c->prev_proxy=c->draw_proxy;c->draw_proxy=0;
+ c->prev_gpu_waits=c->gpu_waits;c->prev_gpu_wait_ticks=c->gpu_wait_ticks;c->gpu_waits=c->gpu_wait_ticks=0;
+ c->draw_ticks=c->draw_calls=c->draw_fallback=c->draw_native=0;
+#endif
+#ifdef OF_POINTER_DEBUG
  if(!c->pointer_closing)pointer_debug_queue(c);
 #endif
  FN(native_export(25),int(*)(int,int,int))(0,0,2);
@@ -217,15 +223,14 @@ void tv_tick(Cache **cp){
  install_grab_hook(c);
  void *field=FN(0x80190c44,void*(*)(int))(1);
  void *player=FN(0x800fbc7c,void*(*)(int))(4);float *pp=player?(float*)((u8*)player+0x64):0;
- /* Reclaim invisible resources even when no new model is requested.
-  * Native list is from the last foreground update; no draw buffers are kept
-  * across our model draws (GXDrawDone). Busy loads and interactions pin cache. */
+ /* Refresh diagnostics and reconcile removed tile state. Model resources
+  * stay warm until a new allocation actually needs the memory. */
  if(++c->fg_ticks>=15){
   c->fg_ticks=0;
   if(field)for(int i=0;i<STATE_COUNT;i++)if(STATES[i].id){u16*t=tile_at(field,STATES[i].x,STATES[i].z);if(t&&*t!=STATES[i].id)STATES[i].id=0;}
   u16 ids[FG_ACTIVE_MAX+1];int n=0;
   int ok=active_ids(c,field,ids,&n,0);MODEL_DIAG[15]=ok;
-  if(ok){cache_evict(c,ids,n);MODEL_DIAG[10]=n;slot_diag(c);diag_heap(field_heap());}
+  if(ok){MODEL_DIAG[10]=n;slot_diag(c);diag_heap(field_heap());}
  }
  ++c->anim_tick;hnw_tick(c,field,pp);special_audio_tick(c,field,pp);
  music_tick(c,field,pp);

@@ -29,15 +29,15 @@ _Static_assert(0x807ff900u+(16+DIAG_N*5)*4<=0x807fff00u,"diagnostics bounds");
 _Static_assert(0x807ff900u+(16+DIAG_N*5)*4<=0x807ffe40u,"rest diagnostics overlap");
 _Static_assert(0x807ffe40u+12*4<=0x807fff00u,"rest diagnostics bounds");
 #define M 64
-/* Calibrated from the PAL player interaction debug savestate. */
-#define OUTDOOR_SELF_PAD 16
 typedef struct { u16 *tile; u16 id, angle; } Rotation;
 #define MUSIC_VOICES 1
 typedef struct { u32 handle,id; int slot,retry; float mix; } MusicVoice;
 typedef struct {u32 obj,res;u16 frames;u16 attempted;} ChrSlot;
 typedef struct {Slot design;u32 archive,bound;} DisplayResources;
 /* Never move a live loader: asynchronous native I/O can retain its address. */
-typedef struct FurnitureSlot { Slot slot; ChrSlot chr,loop_chr; struct FurnitureSlot *next; u32 resource_bytes,animation_flags;DisplayResources*display; } FurnitureSlot;
+typedef struct FurnitureSlot { Slot slot; ChrSlot chr,loop_chr; struct FurnitureSlot *next; u32 resource_bytes,animation_flags;DisplayResources*display;
+ u32 draw_count,draw_nodes;void *draw_opa,*draw_xlu,*draw_tree;u8 *draw_screen;
+ u32 poll_stamp,last_used,archive_ready,resource_heap; } FurnitureSlot;
 _Static_assert(__builtin_offsetof(FurnitureSlot,slot)==0,"loader at allocation base");
 typedef struct {u32 obj[21];u16 id,x,z;u16 active;float phase;} HnwVoice;
 #define HNW_MAX 8
@@ -95,11 +95,11 @@ typedef struct { FurnitureSlot *furniture; u32 furniture_count,furniture_peak; R
  u32 pointer_hooks,pointer_constructed,pointer_closing,pointer_decoding;
  u32 pointer_decoded,pointer_current,pointer_previous,grab_pointer;
  u32 chair_wait_hook;
+#ifdef OF_POINTER_DEBUG
  /* A separate pointer-only self target. Never resize the physical player
   * cylinder or the normal furniture DPD box to tune self-click interaction. */
  u32 debug_self_box[0x370/4];
-#ifdef OF_POINTER_DEBUG
- int debug_pad,debug_self_active,debug_ray,debug_confirm;
+ int debug_pad,debug_self_active,debug_ray,debug_confirm,debug_x,debug_z;
  u32 debug_repeat,debug_last_draw;
  u32 debug_hud_node[4],debug_hud_vt[3];
 #endif
@@ -107,6 +107,16 @@ typedef struct { FurnitureSlot *furniture; u32 furniture_count,furniture_peak; R
   * Only the town tick advances anim_tick; title demo keeps its old path. */
  u32 pressure_tick;
  struct {u32 tick;u16 item;} retry[64];
+ FurnitureSlot *slot_index[64];
+ u32 load_stamp,load_polls,priority_stamp;
+ u32 model_heap,model_heap_size,model_heap_retry;
+ int priority_count;u16 priority_ids[FG_ACTIVE_MAX+1];
+ /* GPU-visible matrix storage survives the draw call until a completion fence. */
+ u8 *gpu_matrices;u32 gpu_used,gpu_retry;
+#ifdef OF_POINTER_DEBUG
+ u32 draw_ticks,draw_calls,draw_fallback,draw_native,prev_draw_ticks,prev_draw_calls,prev_fallback,prev_native,draw_proxy,prev_proxy;
+ u32 gpu_waits,gpu_wait_ticks,prev_gpu_waits,prev_gpu_wait_ticks;
+#endif
 } Cache;
 static u32 native_export(int);
 static int rotation_is_stored(u16 id,int x,int z,int rotation){

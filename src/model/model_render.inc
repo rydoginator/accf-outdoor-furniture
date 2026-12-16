@@ -14,7 +14,7 @@ static void* furniture_loop_chr(Cache*c,FurnitureSlot*f,u32 heap,u32 model,u32 r
   if(!frames||!nodes||nodes>512)return 0;
   u32 bytes=0,total=0,largest=0;
   FN(0x80241254,void*(*)(void*,u32*,u32*,u32*,int))(0,&bytes,&chr,&model,0);
-  if(!bytes||bytes>16384||!heap_stats(heap,&total,&largest)||total<MIN_HEAP_FREE+bytes+32||largest<MIN_HEAP_FREE+bytes+32){a->attempted=0;return 0;}
+  if(!bytes||bytes>16384||!heap_stats(heap,&total,&largest)||!furniture_memory_safe(total,largest,bytes+32)){a->attempted=0;return 0;}
   void*obj=FN(0x80241254,void*(*)(void*,u32*,u32*,u32*,int))(c->anim_allocator,&bytes,&chr,&model,0);
   if(!obj){a->attempted=0;return 0;}
   if(!FN(0x802416a8,int(*)(void*,u32*))(obj,&model)){
@@ -45,7 +45,7 @@ static void* furniture_chr(Cache*c,Slot*s,u32 heap,u32 model,u16*tile,int x,int 
   u16 frames=*(u16*)(chr+0x20),nodes=*(u16*)(chr+0x22);if(!frames||!nodes||nodes>512)return 0;
   u32 bytes=0,total=0,largest=0;
   FN(0x80241254,void*(*)(void*,u32*,u32*,u32*,int))(0,&bytes,&chr,&model,0);
-  if(!bytes||bytes>16384||!heap_stats(heap,&total,&largest)||total<MIN_HEAP_FREE+bytes+32||largest<MIN_HEAP_FREE+bytes+32){a->attempted=0;return 0;}
+  if(!bytes||bytes>16384||!heap_stats(heap,&total,&largest)||!furniture_memory_safe(total,largest,bytes+32)){a->attempted=0;return 0;}
   void*obj=FN(0x80241254,void*(*)(void*,u32*,u32*,u32*,int))(c->anim_allocator,&bytes,&chr,&model,0);
   if(!obj){a->attempted=0;return 0;}
   if(!FN(0x802416a8,int(*)(void*,u32*))(obj,&model)){FN(0x80241d2c,void(*)(void*,int))(obj,0);FN(0x803a447c,void(*)(void*,void*))(c->anim_allocator,obj);return 0;}
@@ -86,11 +86,11 @@ static void* furniture_chr(Cache*c,Slot*s,u32 heap,u32 model,u16*tile,int x,int 
 }
 /* Match native mannequin/MYOBJ resource binding without an extra actor slot.
  * Design textures reference the vanilla player's design slot. */
-static u32 display_model(FurnitureSlot*f,u16 item,int kind,u32 res,u32 heap){
+static u32 display_model(Cache*c,FurnitureSlot*f,u16 item,int kind,u32 res,u32 heap){
  int design=(kind>=19&&kind<=21)||kind==23||kind==24;
  if(kind!=4&&kind!=24&&!design)return res;
  if(!f->display){
-  u32 total=0,largest=0;if(!heap_stats(heap,&total,&largest)||!furniture_memory_safe(total,largest,sizeof(DisplayResources)+32))return 0;
+  u32 total=0,largest=0;if(!heap_stats(heap,&total,&largest)||!(heap==c->model_heap?furniture_cache_space(total,largest,sizeof(DisplayResources)+32):furniture_memory_safe(total,largest,sizeof(DisplayResources)+32)))return 0;
   f->display=FN(0x8043fea4,DisplayResources*(*)(u32,u32,int))(sizeof(DisplayResources),heap,32);
   if(!f->display)return 0;
   f->display->archive=f->display->bound=0;FN(0x800c3b40,void(*)(void*))(&f->display->design);
@@ -121,6 +121,68 @@ static u32 display_model(FurnitureSlot*f,u16 item,int kind,u32 res,u32 heap){
  }
  return model;
 }
+/* Draw a small footprint-shaped placeholder when the actual model is not
+ * available. The original foreground camera-space matrix already includes
+ * world curvature. Direct FIFO vertices have no deferred stack references.
+ * No allocation, model archive, actor, texture, or GX completion wait. */
+static int furniture_proxy(Cache*c,const float*base,int w,int h,int kind,int ghost){
+ if(ghost)return 1; /* Never show a persistent placeholder for a flying icon. */
+ float x0=-frame_float(12),z0=-frame_float(12);
+ float x1=frame_float(w==2?44:12),z1=frame_float(h==2?44:12);
+ float y0=frame_float(1),y1=frame_float(kind==12?25:14);
+ float inset=frame_float(kind==12?5:2);
+ /* Reuse the native resetMaterial / direct vertex path verified by the
+  * debug renderer. Unlike the debug overlay, use normal opaque depth. */
+ FN(0x802466e8,void(*)(u32))(0xffffffffu);
+ FN(0x802aebd4,void(*)(void))();
+ FN(0x8039935c,void(*)(const void*,u32))(base,0);
+ FN(0x80399464,void(*)(u32))(0);
+ FN(0x80394034,void(*)(void))();
+ FN(0x8039476c,void(*)(void))();
+ FN(0x803937a4,void(*)(u32,u32))(9,1);
+ FN(0x803937a4,void(*)(u32,u32))(11,1);
+ FN(0x80394068,void(*)(u32,u32,u32,u32,u32))(0,9,1,4,0);
+ FN(0x80394068,void(*)(u32,u32,u32,u32,u32))(0,11,1,5,0);
+ FN(0x80396898,void(*)(u32))(1);
+ FN(0x803968bc,void(*)(u32,u32,u32,u32,u32,u32,u32))(4,0,0,1,0,0,2);
+ FN(0x803949a4,void(*)(u32))(0);
+ FN(0x803984f8,void(*)(u32))(1);
+ FN(0x80397e9c,void(*)(u32,u32))(0,4);
+ FN(0x8039839c,void(*)(u32,u32,u32,u32))(0,255,255,4);
+ FN(0x8039825c,void(*)(u32,u32,u32,u32,u32))(0,0,1,2,3);
+ FN(0x80398220,void(*)(u32,u32,u32))(0,0,0);
+ FN(0x803982d8,void(*)(u32,u32,u32,u32,u32))(7,0,1,7,0);
+ FN(0x803989cc,void(*)(u32,u32,u32,u32))(0,1,0,5);
+ FN(0x80398a74,void(*)(u32,u32,u32))(1,3,1);
+ FN(0x80398aa8,void(*)(u32))(1);
+ FN(0x80395704,void(*)(u32))(0);
+ FN(0x80398a1c,void(*)(u32))(1);
+ FN(0x80398a48,void(*)(u32))(1);
+ /* Six quads, 12 triangles. A tapered top distinguishes a gyroid proxy.
+  * Colors are deliberately neutral: this is a loading indicator, not an
+  * item-specific low-poly asset. GX_QUADS consumes 24 direct vertices. */
+ FN(0x8039543c,void(*)(u32,u32,u16))(0x80,0,24);
+ volatile float*fifo=(volatile float*)0xcc008000u;
+ for(unsigned face=0;face<6;face++){
+  unsigned axis=face>>1,side=face&1;
+  u32 color=face>=4?(side?0xb3b09affu:0x6f6d60ffu):(axis?0x9a9784ffu:0x858270ffu);
+  for(unsigned k=0;k<4;k++){
+   unsigned a=k==1||k==2,b=k>=2;
+   unsigned xx=axis==0?side:a,zz=axis==1?side:(axis==0?a:b),yy=axis==2?side:b;
+   float taper=yy?inset:frame_float(0);
+   *fifo=xx?x1-taper:x0+taper;*fifo=yy?y1:y0;*fifo=zz?z1-taper:z0+taper;
+   *(volatile u32*)fifo=color;
+  }
+ }
+ FN(0x802466e8,void(*)(u32))(0xffffffffu);
+ FN(0x8039476c,void(*)(void))();
+#ifdef OF_POINTER_DEBUG
+ if(c)++c->draw_proxy;
+#else
+ (void)c;
+#endif
+ return 1;
+}
 #ifdef OF_POINTER_DEBUG
 static int draw_furniture_impl(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u32 caller_lr) {
 #else
@@ -141,8 +203,9 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
   * uses BITM function 0x25, so category 12 must also publish model readiness. */
  int func=furniture_function((u16)id);
  int native_kind=native_render_admitted(func,kind);
- if(!c){u32 free=0,largest=0;if(!heap_stats(heap,&free,&largest)||largest<MIN_HEAP_FREE+sizeof(Cache)+32)return 1;
- c=FN(0x8043fea4,Cache*(*)(u32,u32,int))(sizeof(Cache),heap,32);if(!c)return 1;c->furniture=0;c->furniture_count=0;c->furniture_peak=0;for(int i=0;i<ROT_COUNT;i++)c->rotations[i].tile=0;c->a_held=0;c->grab_player=0;c->grab_tile=0;c->grab_anim=-1;c->grab_step=0;c->grab_pause=0;c->grab_sync=0;c->grab_frames=0;c->player_rel=0;c->grab_turn_lock=0;c->grab_neutral=0;c->motion_sound_initialized=0;c->motion_audio_buffer=0;c->motion_audio_attempt=0;c->motion_sound_id=0;c->motion_sound_started=0;
+ if(!c){u32 free=0,largest=0;int w,h;dimensions(kind==12?0:footprint((u16)id),0,&w,&h);
+ if(!heap_stats(heap,&free,&largest)||!furniture_memory_safe(free,largest,sizeof(Cache)+32))return furniture_proxy(0,base,w,h,kind,transfer_ghost);
+ c=FN(0x8043fea4,Cache*(*)(u32,u32,int))(sizeof(Cache),heap,32);if(!c)return furniture_proxy(0,base,w,h,kind,transfer_ghost);c->furniture=0;c->furniture_count=0;c->furniture_peak=0;for(int i=0;i<ROT_COUNT;i++)c->rotations[i].tile=0;c->a_held=0;c->grab_player=0;c->grab_tile=0;c->grab_anim=-1;c->grab_step=0;c->grab_pause=0;c->grab_sync=0;c->grab_frames=0;c->player_rel=0;c->grab_turn_lock=0;c->grab_neutral=0;c->motion_sound_initialized=0;c->motion_audio_buffer=0;c->motion_audio_attempt=0;c->motion_sound_id=0;c->motion_sound_started=0;
  c->grab_commit=0;c->rest_contact_frames=0;c->rest_contact_x=-1;c->rest_contact_z=-1;c->rest_contact_q=-1;c->rest_phase=0;c->rest_player=0;c->rest_tile=0;c->rest_roll_tile=0;c->grab_root_progress=frame_float(0);c->music_extra_base=0;c->music_menu_tile=0;c->music_menu_active=0;c->music_close_guard=0;c->music_bgm_handle=0;
  for(int i=0;i<MUSIC_VOICES;i++){MusicVoice*v=c->voices+i;v->handle=0;v->id=0;v->slot=-1;v->retry=0;v->mix=frame_float(0);}
  c->tv_id=0;c->tv_program=0xffffffffu;c->tv_weather=0;c->tv_status=0;c->tv_file=0;c->tv_anim=0;c->tv_frames=0;c->tv_frame=0;c->tv_active=0;c->tv_started=0;c->tv_sound_tried=0;c->tv_sound[0]=0;c->tv_sound[1]=0;c->tv_audio_buffer=0;c->tv_audio_attempt=0;
@@ -153,16 +216,24 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  c->pointer_hooks=c->pointer_constructed=c->pointer_closing=c->pointer_decoding=c->chair_wait_hook=0;
  c->pointer_decoded=c->pointer_current=c->pointer_previous=c->grab_pointer=0;
 #ifdef OF_POINTER_DEBUG
- c->debug_pad=OUTDOOR_SELF_PAD;c->debug_repeat=0;c->debug_last_draw=~0u;
- c->debug_self_active=c->debug_ray=c->debug_confirm=0;
-#endif
+ c->debug_pad=8;c->debug_repeat=0;c->debug_last_draw=~0u;
+ c->debug_self_active=c->debug_ray=c->debug_confirm=0;c->debug_x=c->debug_z=-1;
  for(int i=0;i<0x370/4;i++)c->debug_self_box[i]=0;
+#endif
  for(int i=0;i<0x370/4;i++)c->pointer_box[i]=0;
  for(int i=0;i<0x3c/4;i++)c->pointer_hold[i]=0;
  c->pointer_hold[0]=0xffffffffu;
 
  c->fg_manager=0;c->fg_ticks=0;c->native_ftr_links=0;c->anim_tick=0;c->hnw_request=0;
- c->pressure_tick=0;for(unsigned i=0;i<64;i++)c->retry[i].item=0;
+ c->model_heap=c->model_heap_size=c->model_heap_retry=0;
+ c->gpu_matrices=0;c->gpu_used=c->gpu_retry=0;
+ c->pressure_tick=0;c->load_stamp=c->load_polls=c->priority_stamp=0;c->priority_count=0;
+ for(unsigned i=0;i<64;i++){c->retry[i].item=0;c->slot_index[i]=0;}
+#ifdef OF_POINTER_DEBUG
+ c->draw_ticks=c->draw_calls=c->draw_fallback=c->draw_native=0;
+ c->prev_draw_ticks=c->prev_draw_calls=c->prev_fallback=c->prev_native=c->draw_proxy=c->prev_proxy=0;
+ c->gpu_waits=c->gpu_wait_ticks=c->prev_gpu_waits=c->prev_gpu_wait_ticks=0;
+#endif
  FN(0x803a448c,void(*)(void*,u32,int))(c->anim_allocator,WORD(heap,0x10),32);
 
  for(int i=0;i<STATE_COUNT;i++){c->anim_seen[i]=0;c->anim_frame[i]=0;c->anim_owner[i]=0;}
@@ -186,9 +257,12 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  void *native_field=FN(0x80190c44,void*(*)(int))(1);
  u16 *native_tile=tile_at(native_field,native_x,native_z);
  int native_angle=native_tile?angle_for(c,native_tile):0;
- int sz=footprint((u16)id),native_w,native_h;dimensions(sz,native_angle,&native_w,&native_h);
+ int sz=kind==12?0:footprint((u16)id),native_w,native_h;dimensions(sz,native_angle,&native_w,&native_h);
  /* Keep polling the shared model loader until it completes, even while
   * the native actor RELs or a reservation are unavailable. */
+ if(scene==0&&!transfer_ghost)stream_prioritized(c,heap,native_field,entry);
+ FurnitureSlot*warm=slot_find(c,item);
+ if(warm)warm->last_used=c->anim_tick;
  int linked=native_ftr_link(c,scene);
  if(linked&&!transfer_ghost)native_draw((u16)id,native_x,native_z,native_angle,native_pos,native_w,native_h);
  if(!transfer_ghost&&native_kind && FN(native_export(31),int(*)(int,int,int))(native_x,native_z,2)) {
@@ -222,31 +296,54 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
    if(native_angle==1){rx=-si;rz=-co;}else if(native_angle==2){rx=-co;rz=si;}else if(native_angle==3){rx=si;rz=co;}
    pose[0]-=half*rx;pose[2]-=half*rz;
   }
-  FN(native_export(29),void(*)(int,int,void*,int))(native_x,native_z,pose,yaw);
-  return 1;
+  if(FN(native_export(29),int(*)(int,int,void*,int))(native_x,native_z,pose,yaw)){
+#ifdef OF_POINTER_DEBUG
+   ++c->draw_native;
+#endif
+   return 1;
+  }
  }
- FurnitureSlot*f=slot_find(c,item);
+ /* Each town frame may initiate a bounded batch of native asynchronous
+  * archive requests. Already-started loaders are still polled once per
+  * frame, even if all new-request slots have been used. */
+ u32 stamp=c->anim_tick+1u;
+ if(scene==0&&c->load_stamp!=stamp){c->load_stamp=stamp;c->load_polls=0;}
+ FurnitureSlot*f=warm;
  if(!f){
+  /* A valid priority scan owns new admissions. Only unlisted transient
+   * visuals or a failed scan can fall back to the normal draw request. */
+  if(scene==0&&(c->load_polls>=4||(!transfer_ghost&&id_index(c->priority_ids,c->priority_count,item)>=0)))return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
   f=streaming_slot(c,item,heap,native_field,entry,scene==0);
-  if(!f)return 1;
+  if(!f)return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
  }
  Slot*s=&f->slot;
- if(s->status==2) return 1;
+ if(s->status==2) return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
  if(!s->model) {
-  if(!FN(0x800c4054,int(*)(void*,u16*,u32))(s,&item,heap)) return 1;
+  /* Native loader is already asynchronous; coalesce repeated identical
+   * draws. Limit new requests, never block polling an in-flight resource. */
+  if(!f->archive_ready){
+   if(scene==0){
+    if(f->poll_stamp==stamp)return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
+    if(!f->poll_stamp){if(c->load_polls>=4)return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);++c->load_polls;}
+    f->poll_stamp=stamp;
+   }
+   if(!FN(0x800c4054,int(*)(void*,u16*,u32))(s,&item,f->resource_heap))return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
+   f->archive_ready=1;
+  }
   u32 res=WORD(s,0x10);
   u8*bitm=furniture_bitm(item);
   int no_res=bitm&&!(bitm[0x187]&0x20)&&(kind==19||kind==24);
-  if(!no_res&&(!mem(res)||WORD(res,0)!=0x62726573u))return 1;
+  if(!no_res&&(!mem(res)||WORD(res,0)!=0x62726573u))return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
   /* Display actors can construct a mannequin/stand from texture-only item
    * archives. Resource readiness must not depend on finding an item MDL0. */
   if(native_kind&&kind!=3)FN(native_export(31),int(*)(int,int,int))(native_x,native_z,1);
-  res=display_model(f,item,kind,res,heap);if(!res)return 1;
+  res=display_model(c,f,item,kind,res,f->resource_heap);if(!res)return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
   u32 m=FN(0x80233650,u32(*)(u32*,u32))(&res,kind==57?1:0);
   if(!m&&kind==57)m=FN(0x80233650,u32(*)(u32*,u32))(&res,0);
-  if(!m || WORD(m,0)!=0x4d444c30u) {s->status=2;return 1;}
+  if(!m || WORD(m,0)!=0x4d444c30u) {s->status=2;return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);}
   s->model=m;
   u32 len=WORD(res,8),flags=0;
+#ifdef OF_POINTER_DEBUG
   if(len>=16&&len<=0x200000u){
    /* Inventory aligned, plausible BRRES subfile headers; diagnostic only.
     * CHR0/SRT0/PAT0/VIS0/CLR0/SHP0 are bits 0..5. */
@@ -257,30 +354,46 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
     else if(sig==0x434c5230u)flags|=16;else if(sig==0x53485030u)flags|=32;
    }
   }
+#endif
   f->resource_bytes=len;f->animation_flags=flags;slot_diag(c);diag_heap(heap);
  }
  if(native_kind)FN(native_export(31),int(*)(int,int,int))(native_x,native_z,1);
  u32 model=s->model;
- /* Native SDK uses model info at +0x4c. The matrix ID table is relative to it. */
- u32 size=WORD(model,4), n=WORD(model,0x68), off=WORD(model,0x70);
- if(size<0x80 || !n || n>M || off>size-0x50) {s->status=2;return 1;}
- u32 count=WORD(model,0x4c+off);
- if(!count || count>M || count<n || off+4+count*4>size-0x4c) {s->status=2;return 1;}
- /* Construct strings in stack memory, with no linked absolute data addresses. */
- volatile u32 names[4]; names[0]=0x44726177; names[1]=0x4f706100; names[2]=0x44726177; names[3]=0x586c7500;
- volatile u32 tree[3]; tree[0]=0x4e6f6465;tree[1]=0x54726565;tree[2]=0;
- void *opa=FN(0x80235188,void*(*)(u32*,const void*))(&model,(const void*)&names[0]);
- void *xlu=FN(0x80235188,void*(*)(u32*,const void*))(&model,(const void*)&names[2]);
- void *node=FN(0x80235188,void*(*)(u32*,const void*))(&model,(const void*)tree);
- if((!opa&&!xlu)||!node) {s->status=2;return 1;}
- /* Align every matrix array for SDK cache operations. No heap allocations for transforms. */
+ /* Cache immutable BRRES lookup results once per loaded resource. The
+  * cache node is destroyed with the native loader, so no stale pointers. */
+ if(!f->draw_count){
+  u32 size=WORD(model,4),n=WORD(model,0x68),off=WORD(model,0x70);
+  if(size<0x80||!n||n>M||off>size-0x50){s->status=2;return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);}
+  u32 count=WORD(model,0x4c+off);
+  if(!count||count>M||count<n||off+4+count*4>size-0x4c){s->status=2;return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);}
+  volatile u32 names[4];names[0]=0x44726177;names[1]=0x4f706100;names[2]=0x44726177;names[3]=0x586c7500;
+  volatile u32 tree[3];tree[0]=0x4e6f6465;tree[1]=0x54726565;tree[2]=0;
+  f->draw_opa=FN(0x80235188,void*(*)(u32*,const void*))(&model,(const void*)&names[0]);
+  f->draw_xlu=FN(0x80235188,void*(*)(u32*,const void*))(&model,(const void*)&names[2]);
+  f->draw_tree=FN(0x80235188,void*(*)(u32*,const void*))(&model,(const void*)tree);
+  if((!f->draw_opa&&!f->draw_xlu)||!f->draw_tree){s->status=2;return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);}
+  f->draw_screen=tv_material(model,WORD(s,0x10));f->draw_nodes=n;f->draw_count=count;
+ }
+ u32 n=f->draw_nodes,count=f->draw_count;
+ void *opa=f->draw_opa,*xlu=f->draw_xlu,*node=f->draw_tree;
+ /* Keep the proven maximum-sized scratch capacity, but pack the arrays at
+  * the actual matrix count. Flush only the used, independently aligned data. */
  u8 scratch[48*M*3+36*M+4*M+160];
+ u32 matrix_bytes=(48*count+31)&~31u,norm_bytes=(36*count+31)&~31u;
  u32 p=((u32)scratch+31)&~31u;
- void *world=(void*)p; p+=48*M;
- void *view=(void*)p; p+=48*M;
- void *tex=(void*)p; p+=48*M;
- void *norm=(void*)p; p+=36*M;
- u32 *attr=(u32*)p;
+ void *world=(void*)p;p+=matrix_bytes;
+ u32 *attr=(u32*)p;p+=(4*count+31)&~31u;
+ /* Keep TV draws on the synchronous path: their temporary screen textures
+  * and material overrides must not outlive this stack frame. Likewise the
+  * title demo keeps its old path. Ordinary models share a bounded batch. */
+ u8 *batch=scene==0&&!f->draw_screen?gpu_reserve(c,heap,2*matrix_bytes+norm_bytes):0;
+ if(batch)p=(u32)batch;
+ void *view=(void*)p;p+=matrix_bytes;
+ void *tex=(void*)p;p+=matrix_bytes;
+ void *norm=(void*)p;
+#ifdef OF_POINTER_DEBUG
+ ++c->draw_fallback;
+#endif
  /* CalcWorld needs a root matrix; base is the field renderer's camera-space transform. */
  for(u32 i=0;i<count;i++) { attr[i]=0; FN(0x8039058c,void(*)(void*))((u8*)world+i*48); }
  float root[12];
@@ -326,16 +439,15 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  FN(0x8024a410,void(*)(void*,u32*,u32*,void*))(world,attr,&model,0);
  u32 ident[12]; FN(0x8039058c,void(*)(void*))(ident);
  FN(0x80248f7c,void(*)(void*,void*,void*,u32*,u32,const void*,u32*,void*))(view,norm,world,attr,n,(const void*)ident,&model,tex);
- /* The indexed GX matrix loads may still be in the FIFO after DrawResMdl returns.
-  * Flush our CPU-written arrays, invalidate the shared vertex/material state,
-  * and wait before allowing this stack frame to be reused by another object. */
- FN(0x8037c35c,void(*)(void*,u32))(view,48*M*2+36*M);
+ /* Flush CPU-written GPU-visible arrays. The batched path retains these
+  * addresses until a completion fence; the stack fallback still waits. */
+ FN(0x8037c35c,void(*)(void*,u32))(view,matrix_bytes*2+norm_bytes);
  FN(0x802466e8,void(*)(u32))(0xffffffffu);
  FN(0x8039476c,void(*)(void))();
  /* Override only the television screen's texture and native lamp color for this draw. */
  u8 *screen=0,*lamp=0;u32 saved[9],tlut[4];u8 pixels_raw[64],lamp_saved[10];
  {
-  screen=tv_material(model,WORD(s,0x10));
+  screen=f->draw_screen;
   if(screen){
    Rotation *r=(tile&&*tile==(u16)id)?rotation_for(c,tile,0):0;
    int on=r&&(r->angle&4);
@@ -354,7 +466,7 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
   }
  }
  FN(0x8024b4a8,void(*)(u32*,void*,void*,void*,void*,void*,void*,u32))(&model,view,norm,tex,opa,xlu,0,0);
- FN(0x80394dfc,void(*)(void))();
+ if(!batch)gpu_complete(c);
  tv_lamp_end(lamp,lamp_saved);
  if(screen){for(int i=0;i<9;i++)WORD(screen,0x40+i*4)=saved[i];for(int i=0;i<4;i++)WORD(screen,0x144+i*4)=tlut[i];}
  FN(0x802466e8,void(*)(u32))(0xffffffffu);
@@ -364,8 +476,10 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
 
 #ifdef OF_POINTER_DEBUG
 int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u32 caller_lr){
+ u32 before,after;__asm__ volatile("mftb %0":"=r"(before));
  int result=draw_furniture_impl(cache,id,base,heap,entry,caller_lr);
- Cache*c=*cache;
+ __asm__ volatile("mftb %0":"=r"(after));
+ Cache*c=*cache;if(c&&result){c->draw_ticks+=after-before;++c->draw_calls;}
  /* Draw once in the existing foreground pass, not only when a particular
   * target furniture model happens to be submitted. */
  if(result&&c&&c->debug_self_active&&town()&&c->debug_last_draw!=c->anim_tick){

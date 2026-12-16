@@ -21,6 +21,8 @@ static int pointer_debug_adjust(Cache*c,u32 base){
  }else c->debug_repeat=0;
  return c->debug_pad;
 }
+/* Record the current target for the pointer diagnostic caller. */
+static void pointer_debug_report(Cache*c,u16*t,int x,int z){(void)t;c->debug_x=x;c->debug_z=z;}
 /* The HUD and renderer both use the actual player-target triangles. */
 static void pointer_debug_bounds(Cache*c,int*lo,int*hi){
  const float*first=(const float*)c->debug_self_box;
@@ -61,19 +63,22 @@ static void __attribute__((used,noinline)) pointer_debug_hud_callback(void*node)
    if(group==2||group==3){actors++;active+=*(u8*)(owner+0xa)==1;}
   }
  }
+ u32 cache_free=0,cache_largest=0;
+ if(c->model_heap)heap_stats(c->model_heap,&cache_free,&cache_largest);
  unsigned voices=DBG(0x80376cf4,int(*)(void))();
  u32 bg=WORD(0x80564964u,0x44),song=c->voices[0].handle;
  unsigned gyroids=0;for(int i=0;i<HNW_MAX;i++)gyroids+=!!c->hnw[i].active;
  /* Inline PC-relative read-only string: no absolute linker relocations. */
  const char*fmt;
- __asm__ volatile("bl 2f\n1: .asciz \"DEBUG | field heap KiB\\nFree %%u Used %%u Largest %%u\\nActors %%u/%%u  Processes %%u\\nCache %%u Peak %%u Fail %%u\\nNative ftr %%u/64 Peak %%u\\nAX voices %%u BGM %%08X\\nFurniture song %%08X Gyroids %%u\\nTV %%u Instrument %%u Box %%u\\nSelf box %%u Pad %%d Ray %%d Confirm %%d\\nMin x100 %%d,%%d,%%d\\nMax x100 %%d,%%d,%%d\\nGrab %%d Rest %%d\"\n.balign 4\n2: mflr %0":"=r"(fmt)::"lr");
+ __asm__ volatile("bl 2f\n1: .asciz \"DEBUG | field heap KiB\\nFree %%u Used %%u Largest %%u\\nActors %%u/%%u  Processes %%u\\nCache %%u Peak %%u Fail %%u\\nModel heap KiB %%u/%%u free\\nNative ftr %%u/64 Peak %%u\\nAX voices %%u BGM %%08X\\nFurniture song %%08X Gyroids %%u\\nTV %%u Instrument %%u Box %%u\\nSelf box %%u Pad %%d Ray %%d Confirm %%d\\nMin x100 %%d,%%d,%%d\\nMax x100 %%d,%%d,%%d\\nGrab %%d Rest %%d\\nDraw us %%u Calls %%u Native %%u Fallback %%u Proxy %%u\nGPU fences %%u Wait us %%u\"\n.balign 4\n2: mflr %0":"=r"(fmt)::"lr");
  char text[512];
  DBG(0x8045571c,int(*)(char*,u32,const char*,...))(text,sizeof(text),fmt,
      free>>10,used>>10,largest>>10,active,actors,processes,
-     c->furniture_count,c->furniture_peak,MODEL_DIAG[4],WORD(0x8080c000u,12),WORD(0x8080c000u,16),voices,
+     c->furniture_count,c->furniture_peak,MODEL_DIAG[4],cache_free>>10,c->model_heap_size>>10,WORD(0x8080c000u,12),WORD(0x8080c000u,16),voices,
      mem(bg)?WORD(bg,0x98):0,mem(song)?WORD(song,0x98):0,gyroids,
      c->tv_active,c->inst_live,c->box_live,c->debug_self_active,c->debug_pad,c->debug_ray,c->debug_confirm,
-     lo[0],lo[1],lo[2],hi[0],hi[1],hi[2],c->grab_step,c->rest_phase);
+     lo[0],lo[1],lo[2],hi[0],hi[1],hi[2],c->grab_step,c->rest_phase,
+     (c->prev_draw_ticks/243u)*4u,c->prev_draw_calls,c->prev_native,c->prev_fallback,c->prev_proxy,c->prev_gpu_waits,(c->prev_gpu_wait_ticks/243u)*4u);
  text[sizeof(text)-1]=0;
  float projection[7],identity[12];
  DBG(0x8039931c,void(*)(float*))(projection); /* GXGetProjectionv */

@@ -108,6 +108,7 @@ static int audio_sound(unsigned id,int load) {
 }
 static unsigned bridge_audio_profile(unsigned func,const unsigned char *bitm,unsigned item) {
  /* Build a compact key from BITM behavior and the native furniture sound row. */
+ if(func==0x1f||func==0x20)return func<<24; /* no indoor music/SFX bank */
  unsigned sfx=bitm[0x173],extra=bitm[0x172];
  if(func==0x25) {
   unsigned seeker=BCALL(0x800c2b34,unsigned (*)(void))();unsigned short plain=item&0xfffc;
@@ -119,6 +120,7 @@ static unsigned bridge_audio_profile(unsigned func,const unsigned char *bitm,uns
 static int audio_profile(unsigned key,int load) {
  if(!key)return 1;
  unsigned func=key>>24,sfx=(key>>16)&255,extra=key&255;
+ if(func==0x1f||func==0x20)return 1;
  if(func==0x2d)return extra<20 && audio_sound(BWORD(0x8047ecc8,extra*4),load);
  if(func==0x25)return audio_sound(0x1ab9+extra,load);
  if(sfx>=152)return 0;
@@ -129,36 +131,34 @@ static int audio_profile(unsigned key,int load) {
  if(row<24)for(unsigned i=0;i<10;++i)ready&=audio_sound(BHALF(0x8047f5c0,row*40+i*4+2),load);
  return ready;
 }
-/* SE_kagu_open / SE_kagu_close share the indoor furniture sound bank.
- * Keep these two native sequences resident in town without loading a full
- * indoor sound group. The archive loader throttles to one file per tick. */
-static int bridge_transfer_audio_prepare(unsigned id) {
- if(!BRIDGE->installed || bridge_scene()!=0 || BWORD(SOUND_MANAGER,0x778)!=0 ||
-    BWORD(SOUND_MANAGER,0x780)!=0xffffffff)return 0;
- return audio_sound(id,1);
-}
-static void bridge_transfer_audio_warm(void) {
- bridge_transfer_audio_prepare(0x1839);
- bridge_transfer_audio_prepare(0x183a);
-}
 static int bridge_audio_prepare(unsigned key) {
- if(!key)return 1;
+ if(!key||(key>>24)==0x1f||(key>>24)==0x20)return 1;
  if(bridge_scene()!=0||BWORD(SOUND_MANAGER,0x778)!=0||BWORD(SOUND_MANAGER,0x780)!=0xffffffff)return 0;
- bridge_transfer_audio_warm();
  return audio_profile(key,1);
+}
+/* Transfer cues pass a raw RSAR sound ID, not a furniture profile key.
+ * Use the same native archive/heap preparation and stage guard as furniture
+ * audio; callers can defer playback while its required files are pending. */
+static int bridge_transfer_audio_prepare(unsigned id) {
+ if(!id)return 1;
+ if(bridge_scene()!=0||BWORD(SOUND_MANAGER,0x778)!=0||BWORD(SOUND_MANAGER,0x780)!=0xffffffff)return 0;
+ return audio_sound(id,1);
 }
 static void bridge_audio_trim(void) {
  /* Retain files requested by live or recently visible emitters, then dispose. */
- bridge_transfer_audio_warm();
  if(!BRIDGE->audio_files||BRIDGE->ticks%15)return;
+ unsigned root=BWORD(0x8074e888,0);
+ if(!root)return;
+ unsigned total=BCALL(0x80440230,unsigned (*)(unsigned))(root);
+ unsigned largest=BCALL(0x80440238,unsigned (*)(unsigned,int))(root,32);
+ if(total>=FURNITURE_ROOT_RESERVE && largest>=256u*1024u)return;
  for(AudioFile *p=(AudioFile *)BRIDGE->audio_files;p;p=p->next)p->wanted=0;
- if(bridge_scene()==0){audio_sound(0x1839,0);audio_sound(0x183a,0);}
  for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)
   if(p->actor_id || (p->wanted&&native_recently_visible(p,BRIDGE->ticks)))audio_profile(p->audio_profile,0);
  unsigned thread=audio_lock();AudioFile **link=(AudioFile **)&BRIDGE->audio_files;
  while(*link) {
   AudioFile *p=*link;
-  if(!p->wanted && BRIDGE->ticks-p->last_seen>30){*link=p->next;audio_dispose(p);}else link=&p->next;
+  if(!p->wanted && BRIDGE->ticks-p->last_seen>120){*link=p->next;audio_dispose(p);}else link=&p->next;
  }
  audio_unlock(thread);
 }

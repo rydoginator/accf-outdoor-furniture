@@ -1,6 +1,7 @@
 int cleanup_cache(Cache **cache) {
  Cache *c=*cache;if(!c)return 1;
  c->pointer_closing=1;c->pointer_tile=0;
+ gpu_drain(c);
 #ifdef OF_POINTER_DEBUG
  pointer_debug_cancel(c);
 #endif
@@ -21,6 +22,6 @@ int cleanup_cache(Cache **cache) {
  slot_diag(c);
  if(all && !FN(native_export(20),int(*)(void))())return 0;
  if(all&&!tv_archive_release(c))return 0;
- if(all) { native_ftr_unlink(c);slot_diag(0); FN(0x8043fed0,void(*)(void*))(c); *cache=0; }
+ if(all) { if(c->gpu_matrices){FN(0x8043fed0,void(*)(void*))(c->gpu_matrices);c->gpu_matrices=0;} if(c->model_heap){FN(0x802ade28,void(*)(u32))(c->model_heap);c->model_heap=0;} native_ftr_unlink(c);slot_diag(0); FN(0x8043fed0,void(*)(void*))(c); *cache=0; }
  return all;
 }
