@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width,initial-scale=1" name="viewport"/>
+  <title>
+   ACCF Outdoor Furniture Mod Save File Analyzer
+  </title>
+  <link href="styles.css" rel="stylesheet"/>
+ </head>
+ <body>
+  <h1>
+   ACCF Outdoor Furniture Mod Save File Analyzer
+  </h1>
+  <p>
+   Open fg_furniture.dat or fg_furn.dat.
+  </p>
+  <fieldset>
+   <label>
+    Furniture save
+    <input id="file" type="file"/>
+   </label>
+   <label>
+    Bank
+    <select id="bank">
+     <option value="active">
+      Active
+     </option>
+     <option value="0">
+      Bank 0
+     </option>
+     <option value="1">
+      Bank 1
+     </option>
+    </select>
+   </label>
+   <br/>
+   <button disabled="" id="csv">
+    Export CSV
+   </button>
+   <button disabled="" id="json">
+    Export JSON
+   </button>
+   <button disabled="" id="html">
+    Export HTML map
+   </button>
+  </fieldset>
+  <p id="db-status"></p>
+  <p id="error" role="alert">
+  </p>
+  <nav id="nav">
+   <button aria-pressed="true" data-tab="overview">
+    Overview
+   </button>
+   <button data-tab="furniture">
+    Furniture
+   </button>
+   <button data-tab="map">
+    Town map
+   </button>
+  </nav>
+  <section id="overview">
+   <pre id="summary">Open a save to begin.</pre>
+  </section>
+  <section hidden="" id="furniture">
+   <label>
+    Search
+    <input id="search" placeholder="Item name, ID, coordinate, state"/>
+   </label>
+   <span id="count">
+   </span>
+   <div class="scroll">
+    <table>
+     <thead>
+      <tr id="head">
+      </tr>
+     </thead>
+     <tbody id="rows">
+     </tbody>
+    </table>
+   </div>
+  </section>
+  <section hidden="" id="map">
+   <p>
+    Furniture anchors only. Arrows represent directions.
+   </p>
+   <canvas height="640" id="canvas" width="640">
+   </canvas>
+   <pre id="detail">Click a tile to inspect it.</pre>
+  </section>
+  <script defer="" src="app.js">
+  </script>
+ </body>
+</html>
