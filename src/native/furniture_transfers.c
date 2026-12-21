@@ -130,7 +130,7 @@ static unsigned bridge_transfer_add(unsigned item,unsigned x,unsigned z,unsigned
 unsigned native_bridge_transfer_task(unsigned x,unsigned z,unsigned layer,unsigned phase){
  /* Compare field contents across the native task to ignore rejected actions. */
  if(bridge_scene()!=0||layer||x>=256||z>=256)return 0xfff1;
- unsigned field=BCALL(0x80190c44,unsigned(*)(unsigned))(1);
+ unsigned field=BCALL(0x80190c44,unsigned(*)(unsigned))(CITY_ACTIVE?0:1);
  unsigned short*tile=field?BCALL(0x8008c850,unsigned short*(*)(unsigned,unsigned,unsigned,unsigned))(field,x,z,0):0;
  if(!tile)return 0xfff1;
  unsigned now=*tile;if(!(phase&0x10000))return now;

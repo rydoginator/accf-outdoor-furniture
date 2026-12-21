@@ -27,7 +27,8 @@ typedef struct {
 #define BRIDGE ((NativeBridge *)0x8080c000u)
 _Static_assert(sizeof(NativeBridge)<0x100,"bridge header bounds");
 typedef unsigned (*BridgeCall)(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
-static unsigned bridge_scene(void) { return BCALL(0x80162548,unsigned (*)(void))()&255; }
+static unsigned bridge_scene(void) { unsigned scene=BCALL(0x80162548,unsigned (*)(void))()&255;
+    return scene==0x2d && CITY_ACTIVE ? 0 : scene; }
 static int bridge_outdoors(void) { unsigned scene=bridge_scene();return scene==0||scene==0x38; }
 static unsigned bridge_export(unsigned index) { return BRIDGE_CODE+BWORD(BRIDGE_CODE,24+index*4); }
 static unsigned bridge_original(unsigned index,unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
@@ -170,7 +171,7 @@ unsigned bridge_delete(unsigned a,unsigned b,unsigned c,unsigned d,unsigned e,un
     return result;
 }
 unsigned bridge_capacity(unsigned scene,unsigned b,unsigned c,unsigned d,unsigned e,unsigned f) {
-    if((scene==0||scene==0x38)&&BRIDGE->installed) return 64;
+    if((scene==0||scene==0x38||(scene==CITY_SCENE&&CITY_ACTIVE))&&BRIDGE->installed) return 64;
     return BCALL(0x801627f4,BridgeCall)(scene,b,c,d,e,f);
 }
 static int bridge_patch(unsigned address,unsigned index,unsigned expected) {
@@ -505,7 +506,7 @@ unsigned native_bridge_tick(void) {
     BRIDGE->registry.pending=0;
     unsigned retiring=0;
     for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)if(p->lifecycle==NATIVE_DELETING)++retiring;
-    unsigned field=BCALL(0x80190c44,unsigned (*)(unsigned))(1);
+    unsigned field=BCALL(0x80190c44,unsigned (*)(unsigned))(CITY_ACTIVE?0:1);
     for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next) {
         if(p->actor && p->actor==talk_actor)p->pinned=1;
         if(!native_recently_visible(p,BRIDGE->ticks))p->model_ready=0;

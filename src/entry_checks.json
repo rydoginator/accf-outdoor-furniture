@@ -830,5 +830,29 @@
  "arena_set": [
   2423062528,
   4294901760
+ ],
+ "call_city_dFdBase_c_canNpcPutItem": [
+  2485190656,
+  4294901760
+ ],
+ "call_city_dFdBase_c_registerBg": [
+  2485190656,
+  4294901760
+ ],
+ "call_city_dNpc_getActorOnUnit": [
+  2485190656,
+  4294901760
+ ],
+ "call_city_dNpc_canPutItemOnUnit": [
+  2485190656,
+  4294901760
+ ],
+ "call_city_dScene_isSceneAttr": [
+  2485190656,
+  4294901760
+ ],
+ "call_city_dField_c_create": [
+  2485190656,
+  4294901760
  ]
 }

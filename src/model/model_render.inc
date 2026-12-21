@@ -189,7 +189,7 @@ static int draw_furniture_impl(Cache **cache,u32 id,const float *base,u32 heap,v
 int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u32 caller_lr) {
 #endif
  u16 item=(u16)(id&0xfffc);
- u32 scene=FN(0x80162548,u32(*)(void))()&255u;
+ u32 scene=furniture_scene();
  if((scene!=0&&scene!=0x38)||!heap) return 0;
  float transfer[2];int transfer_kind=FN(native_export(45),int(*)(void*,float*,u32))(entry,transfer,0);
  if(transfer_kind&4)return 1;
@@ -247,14 +247,14 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  }
  if(!c->fg_manager){
   c->fg_manager=fg_manager_from_lr(caller_lr);
-  if(c->fg_manager){u16 ids[FG_ACTIVE_MAX+1];int n=0;void*field=FN(0x80190c44,void*(*)(int))(1);
+  if(c->fg_manager){u16 ids[FG_ACTIVE_MAX+1];int n=0;void*field=outdoor_field();
    if(!active_ids(c,field,ids,&n,entry))c->fg_manager=0;
   }
  }
  FN(native_export(28),void(*)(u32))(c->fg_manager);
  float *native_pos=(float*)((u8*)entry+0x14);
  int native_x=((int)native_pos[0])>>5,native_z=((int)native_pos[2])>>5;
- void *native_field=FN(0x80190c44,void*(*)(int))(1);
+ void *native_field=outdoor_field();
  u16 *native_tile=tile_at(native_field,native_x,native_z);
  int native_angle=native_tile?angle_for(c,native_tile):0;
  int sz=kind==12?0:footprint((u16)id),native_w,native_h;dimensions(sz,native_angle,&native_w,&native_h);
@@ -399,7 +399,7 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  float root[12];
  transfer_kind=FN(native_export(45),int(*)(void*,float*,u32))(entry,transfer,1);
  float *ep=(float*)((u8*)entry+0x14);
- void *field=FN(0x80190c44,void*(*)(int))(1);
+ void *field=outdoor_field();
  u16 *tile=tile_at(field,((int)ep[0])>>5,((int)ep[2])>>5);
  if(scene==0&&tile&&*tile==(u16)id){
   int x=((int)ep[0])>>5,z=((int)ep[2])>>5;

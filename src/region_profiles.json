@@ -310,7 +310,13 @@
    "draw": 2149872416,
    "arena_call": 2151131920,
    "arena_set": 2151136796,
-   "structure_cleanup": 2148059504
+   "structure_cleanup": 2148059504,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061380,
+   "call_city_dFdBase_c_registerBg": 2148063644,
+   "call_city_dNpc_getActorOnUnit": 2148473724,
+   "call_city_dNpc_canPutItemOnUnit": 2148474352,
+   "call_city_dScene_isSceneAttr": 2148935060,
+   "call_city_dField_c_create": 2149125440
   },
   "addresses": {
    "80004000": 2147500032,
@@ -903,7 +909,13 @@
    "draw": 2149871984,
    "arena_call": 2151131488,
    "arena_set": 2151136364,
-   "structure_cleanup": 2148059536
+   "structure_cleanup": 2148059536,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061412,
+   "call_city_dFdBase_c_registerBg": 2148063676,
+   "call_city_dNpc_getActorOnUnit": 2148474076,
+   "call_city_dNpc_canPutItemOnUnit": 2148474704,
+   "call_city_dScene_isSceneAttr": 2148934212,
+   "call_city_dField_c_create": 2149124660
   },
   "addresses": {
    "80004000": 2147500032,
@@ -1743,7 +1755,13 @@
    "draw": 2149872708,
    "arena_call": 2151132536,
    "arena_set": 2151137412,
-   "structure_cleanup": 2148059504
+   "structure_cleanup": 2148059504,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061380,
+   "call_city_dFdBase_c_registerBg": 2148063644,
+   "call_city_dNpc_getActorOnUnit": 2148473724,
+   "call_city_dNpc_canPutItemOnUnit": 2148474352,
+   "call_city_dScene_isSceneAttr": 2148935352,
+   "call_city_dField_c_create": 2149125732
   },
   "words": {
    "menu": 2147549460,
@@ -2334,7 +2352,13 @@
    "draw": 2149872276,
    "arena_call": 2151132104,
    "arena_set": 2151136980,
-   "structure_cleanup": 2148059536
+   "structure_cleanup": 2148059536,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061412,
+   "call_city_dFdBase_c_registerBg": 2148063676,
+   "call_city_dNpc_getActorOnUnit": 2148474076,
+   "call_city_dNpc_canPutItemOnUnit": 2148474704,
+   "call_city_dScene_isSceneAttr": 2148934504,
+   "call_city_dField_c_create": 2149124952
   },
   "words": {
    "menu": 2147549460,
@@ -2926,7 +2950,13 @@
    "draw": 2149872832,
    "arena_call": 2151132340,
    "arena_set": 2151137216,
-   "structure_cleanup": 2148059384
+   "structure_cleanup": 2148059384,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061260,
+   "call_city_dFdBase_c_registerBg": 2148063524,
+   "call_city_dNpc_getActorOnUnit": 2148474420,
+   "call_city_dNpc_canPutItemOnUnit": 2148475048,
+   "call_city_dScene_isSceneAttr": 2148934312,
+   "call_city_dField_c_create": 2149124660
   },
   "words": {
    "menu": 2147549460,
@@ -3518,7 +3548,13 @@
    "draw": 2149873124,
    "arena_call": 2151132956,
    "arena_set": 2151137832,
-   "structure_cleanup": 2148059384
+   "structure_cleanup": 2148059384,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061260,
+   "call_city_dFdBase_c_registerBg": 2148063524,
+   "call_city_dNpc_getActorOnUnit": 2148474420,
+   "call_city_dNpc_canPutItemOnUnit": 2148475048,
+   "call_city_dScene_isSceneAttr": 2148934604,
+   "call_city_dField_c_create": 2149124952
   },
   "words": {
    "menu": 2147549460,
@@ -4110,7 +4146,13 @@
    "draw": 2149878272,
    "arena_call": 2151167640,
    "arena_set": 2151172516,
-   "structure_cleanup": 2148059468
+   "structure_cleanup": 2148059468,
+   "call_city_dFdBase_c_canNpcPutItem": 2148061344,
+   "call_city_dFdBase_c_registerBg": 2148063608,
+   "call_city_dNpc_getActorOnUnit": 2148473852,
+   "call_city_dNpc_canPutItemOnUnit": 2148474480,
+   "call_city_dScene_isSceneAttr": 2148934208,
+   "call_city_dField_c_create": 2149124652
   },
   "words": {
    "menu": 2147549460,

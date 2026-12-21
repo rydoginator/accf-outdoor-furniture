@@ -60,7 +60,7 @@ static u16 *shovel_furniture_tile(void *player){
  Cache *c=*(Cache**)(0x80810000u+12);
  if(c&&!mem((u32)c))c=0;
  int x=(s32)WORD(player,0x2190),z=(s32)WORD(player,0x2194);
- void *field=FN(0x80190c44,void*(*)(int))(1);
+ void *field=outdoor_field();
  u16 *raw=tile_at(field,x,z);
  if(!raw)return 0;
  if(footprint(*raw)>=0)return raw;
@@ -334,7 +334,7 @@ static void pointer_box_update(Cache*c,void*p,u32 base){
  if(pointer_box_registered(c))return; /* dObjc::calc owns this list until consumed. */
  c->pointer_tile=0;
  if(WORD(p,0x222c)>1||c->grab_tile||c->rest_phase||c->music_menu_active||c->music_close_guard)return;
- void*field=FN(0x80190c44,void*(*)(int))(1);
+ void*field=outdoor_field();
  int a[2];u16*t=grab_target(c,p,1,field,a);if(!t||furniture_walk_on(*t))return;
  u32 ftr=display_module(15,0x91cc),manager=display_module(115,0x5694);
  if(!ftr||!manager||WORD(ftr,0x3878)!=0x387f04b8u||WORD(ftr,0x3880)!=0x3cc08004u||
@@ -400,7 +400,7 @@ static u16 *pickup_target(Cache*c,void*p,void*field,int*out){
 }
 void native_bubble(Cache**cp,const u16*item,void*p){
  u16 hidden=0xfff1;
- if(town()&&p){void*field=FN(0x80190c44,void*(*)(int))(1);
+ if(town()&&p){void*field=outdoor_field();
   if(resolve_anchor(*cp,field,(int)WORD(p,0x2190),(int)WORD(p,0x2194),0))item=&hidden;
  }
  FN(0x801b0a5c,void(*)(const u16*))(item);

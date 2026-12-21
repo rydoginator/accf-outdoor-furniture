@@ -17,7 +17,10 @@ candidate:
  mtctr 12
  bctrl
  clrlwi. 0,3,24
+ beq outdoor
+ cmpwi 0,0x2d
  bne restore
+outdoor:
  header restore
  method 16
  addi 3,12,12

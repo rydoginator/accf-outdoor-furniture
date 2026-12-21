@@ -42,7 +42,7 @@ static void audio_clear(void) {
  audio_unlock(thread);
 }
 unsigned bridge_audio_stage(unsigned a,unsigned stage,unsigned c,unsigned d,unsigned e,unsigned f) {
- if(stage!=0 || BWORD(SOUND_MANAGER,0x778)!=0)audio_clear();
+ if(stage!=BWORD(SOUND_MANAGER,0x778) || (stage!=0 && stage!=CITY_SCENE))audio_clear();
  return bridge_original(35,a,stage,c,d,e,f);
 }
 static int audio_file(unsigned id,int load) {
@@ -131,9 +131,15 @@ static int audio_profile(unsigned key,int load) {
  if(row<24)for(unsigned i=0;i<10;++i)ready&=audio_sound(BHALF(0x8047f5c0,row*40+i*4+2),load);
  return ready;
 }
+/* SoundManager keeps the actual scene ID even when the actor bridge
+ * shares the outdoor path. Wait for that exact stage to finish loading. */
+static int outdoor_audio_ready(void){
+ return bridge_scene()==0 && BWORD(SOUND_MANAGER,0x778)==(CITY_ACTIVE?CITY_SCENE:0) &&
+        BWORD(SOUND_MANAGER,0x780)==0xffffffff;
+}
 static int bridge_audio_prepare(unsigned key) {
  if(!key||(key>>24)==0x1f||(key>>24)==0x20)return 1;
- if(bridge_scene()!=0||BWORD(SOUND_MANAGER,0x778)!=0||BWORD(SOUND_MANAGER,0x780)!=0xffffffff)return 0;
+ if(!outdoor_audio_ready())return 0;
  return audio_profile(key,1);
 }
 /* Transfer cues pass a raw RSAR sound ID, not a furniture profile key.
@@ -141,7 +147,7 @@ static int bridge_audio_prepare(unsigned key) {
  * audio; callers can defer playback while its required files are pending. */
 static int bridge_transfer_audio_prepare(unsigned id) {
  if(!id)return 1;
- if(bridge_scene()!=0||BWORD(SOUND_MANAGER,0x778)!=0||BWORD(SOUND_MANAGER,0x780)!=0xffffffff)return 0;
+ if(!outdoor_audio_ready())return 0;
  return audio_sound(id,1);
 }
 static void bridge_audio_trim(void) {

@@ -50,7 +50,7 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
  /* executeFtrGrab/executeFtrHold both read _22FE[1], which is the
   * native calcPadInput confirmation-held byte (A or C). */
  int pressed=*(u8*)((u8*)player+0x22ff)!=0;
- void *field=FN(0x80190c44,void*(*)(int))(1);
+ void *field=outdoor_field();
  float *pp=(float*)((u8*)player+0x64);int px=((int)pp[0])>>5,pz=((int)pp[2])>>5;
  if(menu_player_tick(c,player,relbase))return 1;
  if(c->grab_tile && c->grab_player==player){

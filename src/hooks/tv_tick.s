@@ -35,6 +35,7 @@ start:
  stw 8,60(1)
  stw 9,64(1)
  stw 10,68(1)
+ lwz 4,84(1) # drawOpa return site, after header clobbered r11
  addi 3,12,12
  bctrl
  lwz 0,84(1)

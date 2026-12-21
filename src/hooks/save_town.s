@@ -69,6 +69,12 @@ start:
  .long bridge_stereo_main-start
  .long bridge_stereo_delete-start
  .long bridge_bed_reject-start
+ .long city_register_bg-start
+ .long city_scene_attr-start
+ .long city_pickup_field-start
+ .long city_prepare_actions-start
+ .long city_can_place-start
+ .long city_npc_free-start
 .section .text,"ax"
 .globl bridge_cannon_ground_stub
 bridge_cannon_ground_stub:

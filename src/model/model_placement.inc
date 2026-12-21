@@ -17,12 +17,21 @@ static int design_place_hook(u32 base){
  WORD(stub,4)=0x48000000u|((entry+4-stub-4)&0x03fffffcu);display_flush(stub+4);
  WORD(entry,0)=replacement;display_flush(entry);return 1;
 }
+static u32 rel_native_import(u32 base,u32 off);
 void native_place_menu(void*select,u32 answer,u32 caller){
  if(!town())return;
  u32 base=display_module(150,0x563c);unsigned count=WORD(select,0x930);
- int design=0;
- if(base&&caller>=base+0x3f10&&caller<base+0x42e8){
-  if(count!=1||(answer!=2&&answer!=8&&answer!=13&&answer!=32))return;
+ int design=0;u32 add_quit=0;
+ /* The plaza suppresses Drop. An ordinary piece may have only Quit. */
+ if(CITY_BANK && base && caller>=base+24 && caller<base+0x563c &&
+    answer==0 && count==1 && WORD(caller-20,0)==0x38800002u &&
+    WORD(caller-16,0)==0x38a00000u && WORD(caller-8,0)==0x38e00000u){
+  add_quit=rel_native_import(caller-4,0);
+  if(!add_quit)return;
+  count=0;
+ }
+ if(add_quit||(base&&caller>=base+0x3f10&&caller<base+0x42e8)){
+  if(!add_quit&&(count!=1||(answer!=2&&answer!=8&&answer!=13&&answer!=32)))return;
   u16*item=(u16*)((u8*)select+0x13e0);
   if(*item<0x9000||*item>0xcfff||(*item&3)||!outdoor_display_kind(FN(0x800a658c,int(*)(void*))(item)))return;
  }else{
@@ -30,6 +39,7 @@ void native_place_menu(void*select,u32 answer,u32 caller){
   if(!base||caller<base+0x28fc||caller>=base+0x2a3c||answer!=7||count!=2||!design_place_hook(base))return;
   design=1;
  }
+ if(CITY_BANK&&!FN(native_export(60),int(*)(void))())return;
  u8*slot=(u8*)select+0x2f0+count*0x140;
  /* Stack-built UTF-16 text avoids absolute data references in the payload. */
  volatile u32 text[8];text[0]=0x0050006c;text[1]=0x00610063;text[2]=0x00650020;text[3]=0x006f006e;
@@ -40,6 +50,9 @@ void native_place_menu(void*select,u32 answer,u32 caller){
  if(!FN(0x801590f0,int(*)(void*,const u16*,int))(slot+0x48,(const u16*)text,0))return;
 #endif
  *(u16*)(slot+8)=design?5:0x23;slot[10]=0;WORD(slot,0x138)=0;slot[0x13c]=0;
+ /* Reissue native Quit in slot 1. Each slot owns its own text box
+  * and word buffer. Never move either pointer between slots. */
+ if(add_quit){FN(add_quit,void(*)(void*,int,int,int,int))(select,2,0,0,0);return;}
  if(design)WORD(select,0x960)|=1u<<count;
  WORD(select,0x930)=count+1;
 }
@@ -176,7 +189,7 @@ static u16 *resolve_anchor(Cache *cache,void *field,int x,int z,int *out){
  if(footprint(*p)>=0){if(out){out[0]=x;out[1]=z;}return p;}
  return *p==0xfff1?resolve_secondary(cache,field,x,z,out):0;
 }
-static u32 rel_native_import(u32 base,u32 off);
+
 static float frame_float(u32 n);
 /* Native getFieldPickableItem calls dFdBase_c::isBuried(const VEC3*) at
  * text+27fc0. Reuse its linked import; never modify the buried flag or item.
@@ -220,6 +233,13 @@ int pickup_anchor(Cache **cp,void *field,int x,int z,int *out){if(!town())return
  * another piece of furniture, an unavailable tile, or the player's tile. */
 static int footprint_clear(Cache *cache,void *field,int x,int z,int w,int h,u16 *self,int px,int pz){
  for(int dz=0;dz<h;dz++)for(int dx=0;dx<w;dx++){
+  if(CITY_BANK){
+   if(!field||field!=outdoor_field()||
+      !FN(native_export(61),int(*)(void*,int,int))(field,x+dx,z+dz))return 0;
+   void *actor=FN(CITY_D_NPC_GET_ACTOR_ON_UNIT,void*(*)(int,int))(x+dx,z+dz);
+   /* Pulling can move the piece into the tile the player vacates. */
+   if(actor&&(!self||actor!=FN(0x800fbc7c,void*(*)(int))(4)))return 0;
+  }
   if(!native_transfer_cell_free(x+dx,z+dz))return 0;
   if(x+dx==px && z+dz==pz)return 0;
   u16 *p=tile_at(field,x+dx,z+dz);if(!p)return 0;

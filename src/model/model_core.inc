@@ -126,7 +126,14 @@ static int rotation_is_stored(u16 id,int x,int z,int rotation){
 static int mem(u32 p) { return (p>=0x80004000u && p<0x81800000u) || (p>=0x90000000u && p<0x94000000u); }
 typedef struct { u16 id,x,z,angle,song,index; } FurnitureState;
 #define STATE_COUNT 128
-#define STATES ((FurnitureState*)0x807ff120u)
+/* Nonzero only while the city field owns the live foreground. */
+#define CITY_BANK WORD(0x8080c104u,0)
+static FurnitureState *live_states(void) __attribute__((noinline));
+static FurnitureState *live_states(void){
+ u32 bank=CITY_BANK;
+ return (FurnitureState*)(bank?bank+32:0x807ff120u);
+}
+#define STATES (live_states())
 _Static_assert(sizeof(FurnitureState)*STATE_COUNT<=0xe00,"state range");
 /* Native actors publish their default ON bit too. These records are safe to
  * recreate from BITM, unlike a stopped default-ON actor, a rotation or a song.
@@ -158,7 +165,12 @@ static FurnitureState *state_find(int x,int z,u16 id,int create){
 static void state_clear(int x,int z){for(int i=0;i<STATE_COUNT;i++)if(STATES[i].id&&STATES[i].x==x&&STATES[i].z==z)STATES[i].id=0;}
 
 
-static int town(void) {return (FN(0x80162548,u32(*)(void))() & 255u)==0;}
+static __attribute__((noinline)) u32 furniture_scene(void){
+ u32 scene=FN(0x80162548,u32(*)(void))()&255u;
+ return scene==0x2d && CITY_BANK ? 0 : scene;
+}
+static int town(void) {return furniture_scene()==0;}
+static __attribute__((noinline)) void *outdoor_field(void){return FN(0x80190c44,void*(*)(int))(CITY_BANK?0:1);}
 /* Only timingA's root-node predicate is adapted. Its original animation flag
  * still decides when to suppress root X/Z, exactly as for native indoor beds and chairs. */
 int bed_scene_context(Cache **cp,u32 attr,u32 callback){

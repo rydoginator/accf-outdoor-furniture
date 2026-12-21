@@ -41,7 +41,7 @@ static void tv_lamp_end(u8 *k,const u8 *saved){
 /* Resolve the already linked manager through the existing regional REL guard.
  * All seven decomp symbol maps place getProgram at .text+0x3c1c. */
 static u32 tv_manager(Cache*c){
- if(!c->tv_manager_base&&native_ftr_link(c,FN(0x80162548,u32(*)(void))()&255u)){
+ if(!c->tv_manager_base&&native_ftr_link(c,furniture_scene())){
   u32 base=display_module(115,0x5694);
   if(base&&WORD(base,0x3c1c)==0x9421ffc0u)c->tv_manager_base=base;
  }

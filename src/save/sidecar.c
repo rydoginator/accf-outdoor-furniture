@@ -2,7 +2,7 @@
 /* RUUE01 Rev 0. The save worker owns the transaction. All NAND data
  * addresses and splice boundaries must be 32-byte aligned. */
 #include "sidecar_layout.h"
-unsigned native_bridge_rotation_get(unsigned,unsigned,unsigned);
+static unsigned town_rotation(unsigned,unsigned);
 static void bridge_rotation_clear(void);
 static int bridge_rotation_restore(const Bank*);
 static void bridge_transfer_clear(void);
@@ -125,6 +125,7 @@ static void init_book(Book *book) {
 
 /* Called by both load and save. The new file always takes precedence;
  * never overwrite a corrupt or unreadable new file with older data. */
+#include "city.c"
 static int prepare_book(const char *path, Book *book) {
     int result = read_book(path,book);
     if (result != MISSING) return result;
@@ -176,8 +177,7 @@ static int extract(Bank *next, const Bank *prior, unsigned char *middle) {
             if (!bitm) return ERROR;
             unsigned kind = bitm[0x166];
             if (furniture_kind(kind)) {
-                unsigned x=16+(i/256%5)*16+i%16,z=16+(i/1280)*16+(i/16)%16;
-                unsigned native_id=native_bridge_rotation_get(id,x,z);
+                unsigned native_id=town_rotation(id,i);
                 next->items[i]=id;
                 next->items[i]=native_id?native_id:bank_native_item(next,i);
                 items[i] = EMPTY_ITEM;
@@ -249,6 +249,10 @@ int write_furniture_town(const char *path, unsigned offset, unsigned char *raw, 
         book->active = previous;
         book->body_crc = crc(book->bank,sizeof(book->bank));
         result = store_book((char *)file,book);
+        /* Reuse the scratch book, leaving the filtered image untouched. */
+        unsigned town_crc=next->town_crc;
+        int city=city_needs_save(land);
+        if(result==OK&&city)result=city_stage(book,land,town_crc);
         if (result == OK) {
             for (unsigned tries=0; tries<10; ++tries) {
                 result = try_write_image(path,raw,middle,length);
@@ -257,9 +261,12 @@ int write_furniture_town(const char *path, unsigned offset, unsigned char *raw, 
             if (result == 5) result = ERROR;
         }
         if (result == OK) {
+            if(city)result=read_book((char*)file,book);
+            if(result!=OK){temp_free(book);return ERROR;}
             book->active ^= 1;
             SELECTED = book->active+1;
             result = store_book((char *)file,book);
+            if(result==OK&&city)result=city_publish(book,land,town_crc);
         }
     }
     temp_free(book);
@@ -270,6 +277,7 @@ int load_furniture_data(void) {
     /* Restore sidecar placements before the native field finishes loading. */
     bridge_transfer_clear();
     bridge_rotation_clear();
+    city_reset();
     unsigned char *raw = RAW();
     unsigned disk_crc = *(unsigned *)(raw+CHECKSUM);
     /* Never make a damaged native save pass its checksum on load. */
@@ -295,6 +303,7 @@ int load_furniture_data(void) {
             }
         }
     }
+    if(result==OK)city_load(book,land,disk_crc);
     temp_free(book);
     return result;
 }
@@ -309,7 +318,12 @@ int delete_furniture_data(void) {
     SELECTED = 0;
     ZERO(CONFLICTS,CELLS/8);
     ZERO(LIVE_STATES,STATE_BYTES);
-    int result = probe_legacy((const char *)old);
+    city_reset();
+    unsigned city[5];city_name(city);
+    int result=CALL(0x800d34c4,int (*)(const char *))((char*)city);
+    if(result==OK)result=CALL(0x800d2e5c,int (*)(const char *))((char*)city);
+    if(result!=OK&&result!=MISSING)return result;
+    result = probe_legacy((const char *)old);
     if (result == OK) {
         result = CALL(0x800d2e5c,int (*)(const char *))((char *)old);
         if (result != OK && result != MISSING) return result;
@@ -320,4 +334,7 @@ int delete_furniture_data(void) {
     return CALL(0x800d2e5c,int (*)(const char *))((char *)path);
 }
 
+#undef LIVE_STATES
+#define LIVE_STATES (CITY_ACTIVE?(void*)CITY_ACTIVE->states:(void*)0x807ff120)
 #include "native_bridge.c"
+#include "city_field.c"

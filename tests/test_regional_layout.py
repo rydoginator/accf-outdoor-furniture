@@ -23,9 +23,14 @@ for revision, filename in (("RUUE01_00", "main.dol"), ("RUUP01_00", "main_pal.do
     mapping = {name: (addr, size) for addr, (name, size) in symbols(revision).items()}
     targets = resolve_layout((root / filename).read_bytes())
     assert set(hooks) <= targets.keys()
-    assert sum(key.startswith("call_") for key in targets) == 183
+    assert sum(key.startswith("call_") for key in targets) == 189
     for key, resolved in targets.items():
-        addr = int(key[5:], 16) if key.startswith("call_") else hooks[key]
+        if key.startswith("call_city_"):
+            cls, method = key[len("call_city_"):].rsplit("_", 1)
+            prefix = f"{method}__{len(cls)}{cls}"
+            assert [a for sym, (a, _) in mapping.items() if sym.startswith(prefix)] == [resolved], key
+            continue
+        addr = int(key.split("_")[-1], 16) if key.startswith("call_") else hooks[key]
         start = starts[bisect.bisect_right(starts, addr) - 1]
         name, size = baseline[start]
         regional, regional_size = mapping[name]

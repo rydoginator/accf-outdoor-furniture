@@ -13,7 +13,7 @@ def main():
     ap.add_argument('--public',dest='public_release',action='store_true')
     ap.add_argument('--readme',type=Path);ap.add_argument('--region',choices=revisions(),default='RUUE01');args=ap.parse_args()
     version=args.version or (Path(__file__).resolve().parent.parent/'VERSION').read_text().strip()
-    if not re.fullmatch(r'0\.\d{2}',version): raise ValueError('VERSION must use 0.01, 0.02, ... format')
+    if not re.fullmatch(r'\d+\.\d+\.\d+',version): raise ValueError('VERSION must use 0.01, 0.02, ... format')
     if args.local_id and not re.fullmatch(r'[0-9a-f]{8}',args.local_id): raise ValueError('build ID must be eight lowercase hex digits')
     tag='v'+version.replace('.','')
     region_key = args.region if '_' in args.region else args.region + '_00'

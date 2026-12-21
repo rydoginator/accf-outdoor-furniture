@@ -2,6 +2,13 @@
 #define OF_REGIONAL_CALLS_H
 /* Legacy call IDs select resolved slots. Computed pointers already contain live addresses. */
 #define OF_NATIVE_SLOT(i) (((const volatile unsigned *)0x80770e00u)[i])
+/* Appended call_city_* targets. Existing native slot numbers stay stable. */
+#define CITY_D_FD_BASE_C_CAN_NPC_PUT_ITEM OF_NATIVE_SLOT(183)
+#define CITY_D_FD_BASE_C_REGISTER_BG OF_NATIVE_SLOT(184)
+#define CITY_D_NPC_GET_ACTOR_ON_UNIT OF_NATIVE_SLOT(187)
+#define CITY_D_NPC_CAN_PUT_ITEM_ON_UNIT OF_NATIVE_SLOT(186)
+#define CITY_D_SCENE_IS_SCENE_ATTR OF_NATIVE_SLOT(188)
+#define CITY_D_FIELD_C_CREATE OF_NATIVE_SLOT(185)
 #define OF_NATIVE(a) (__builtin_constant_p(a) ? (\
     (unsigned)(a) == 0x80004338u ? OF_NATIVE_SLOT(0) : \
     (unsigned)(a) == 0x8000443cu ? OF_NATIVE_SLOT(1) : \

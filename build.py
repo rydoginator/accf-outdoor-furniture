@@ -135,7 +135,7 @@ def main():
             a.output = ROOT / 'dist-debug'
 
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-    if not re.fullmatch(r'0\.\d{2}', version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         raise ValueError('VERSION must use 0.01, 0.02, ... format')
     built_at_utc = datetime.now(timezone.utc).isoformat()
     build_id = a.build_id or hashlib.sha256(built_at_utc.encode('ascii')).hexdigest()[:8]

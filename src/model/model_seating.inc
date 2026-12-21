@@ -73,7 +73,7 @@ static int rest_begin(Cache*c,void*p,u32 base,u16*tile,int x,int z,int kind,int 
   hx-=dx;hz-=dz;
   if(hx<0||hz<0||hx>=256||hz>=256)return 0;
   float head[3]={frame_float(hx*32+16),pos[1],frame_float(hz*32+16)};
-  if(!rest_floor_point_clear(c,FN(0x80190c44,void*(*)(int))(1),head))return 0;
+  if(!rest_floor_point_clear(c,outdoor_field(),head))return 0;
  }
  if(!FN(0x800b63ec,u32(*)(int))(kind==1?0x31:0x37)||!FN(0x800b63ec,u32(*)(int))(out))return 0;
  if(!FN(0x800b63ec,u32(*)(int))(in))return 0;
@@ -196,7 +196,7 @@ static int bed_roll_probe(Cache*c,void*field,int dir,int*out,u16**target){
  * collision and hold request are substituted. The native stand-up and
  * side-turn state handlers keep the original animations and root commits. */
 static void outdoor_chair_wait(Cache*c,void*p,u32 base){
- float*pos=(float*)((u8*)p+0x64);void*field=FN(0x80190c44,void*(*)(int))(1);
+ float*pos=(float*)((u8*)p+0x64);void*field=outdoor_field();
  c->rest_seat_x=pos[0];c->rest_seat_z=pos[2];c->rest_floor_y=pos[1];c->rest_yaw=*(u16*)((u8*)p+0x7e);
  u16*t=tile_at(field,c->rest_x,c->rest_z);
  int valid=t&&t==c->rest_tile&&*t==c->rest_id;
@@ -236,10 +236,12 @@ int native_pickup(Cache**cp,void*p){
  if(!c||!base||!town()||base!=c->player_rel||WORD(p,0x2240)!=FN(0x800dcf58,u32(*)(void))())
   return FN(original,int(*)(void*))(p);
  if(c->music_menu_active||c->music_close_guard||c->rest_phase||c->grab_tile)return 0;
- void*field=FN(0x80190c44,void*(*)(int))(1);int anchor[2];
+ void*field=outdoor_field();int anchor[2];
  if(!pickup_target(c,p,field,anchor))return FN(original,int(*)(void*))(p);
  u32 fg=display_module(111,0xc08c);if(!fg)return FN(original,int(*)(void*))(p);
- int request=FN(fg+0x9d80,int(*)(int,int,int))((int)WORD(p,0x2240),anchor[0],anchor[1]);
+ u32 pickup=CITY_BANK?FN(native_export(60),u32(*)(void))():fg+0x9d80;
+ if(!pickup)return 0;
+ int request=FN(pickup,int(*)(int,int,int))((int)WORD(p,0x2240),anchor[0],anchor[1]);
  WORD(p,0x2190)=anchor[0];WORD(p,0x2194)=anchor[1];WORD(p,0x229c)=request;
  if(request==-1)return 0;
  FN(base+0x23de4,void(*)(void*,int))(p,0x51);
@@ -268,7 +270,7 @@ void native_bed_wait(Cache**cp,void*p){
  }
  c->rest_seat_x=pos[0];c->rest_floor_y=pos[1];c->rest_seat_z=pos[2];c->rest_yaw=*(u16*)((u8*)p+0x7e);
  int dir=FN(base+0x2cf14,int(*)(void*))(p);if(dir!=1&&dir!=3)return;
- void*field=FN(0x80190c44,void*(*)(int))(1);int out[2];u16*t=0;
+ void*field=outdoor_field();int out[2];u16*t=0;
  int result=bed_roll_probe(c,field,dir,out,&t);
  if(result==OUTDOOR_SEAT_INVALID)return;
  /* Do not replay a delayed entry cue after the player starts rolling. */

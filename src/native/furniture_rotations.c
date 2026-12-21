@@ -1,9 +1,17 @@
+#define ACTIVE_ITEMS (CITY_ACTIVE?(unsigned)CITY_ACTIVE->items:BRIDGE->native_items)
 /* Canonical native item IDs, dynamically allocated for the town's existing
  * 25 x 16 x 16 save cells. This is independent of the 64 actor reservations. */
 typedef struct PlacementPlan {
  struct PlacementPlan*next;unsigned heap,item,x,z,tick;
 } PlacementPlan;
+/* Save-worker lookups always address the persistent town grid. */
+static unsigned town_rotation(unsigned id,unsigned index){
+ if(!BRIDGE->native_items)return 0;
+ unsigned item=((unsigned short*)BRIDGE->native_items)[index];
+ return (item&0xfffc)==(id&0xfffc)?item:0;
+}
 static int rotation_index(unsigned x,unsigned z){
+ if(CITY_ACTIVE)return x<80&&z<80?(int)(z*80+x):-1;
  /* Map world tiles to the save's 25-acre grid, not the indoor wrapped map. */
  if(x<16||x>=96||z<16||z>=96)return -1;
  return ((z-16)>>4)*1280+((x-16)>>4)*256+((z-16)&15)*16+((x-16)&15);
@@ -51,8 +59,8 @@ unsigned native_bridge_protect_structure(unsigned field,const unsigned short*val
  unsigned item=*tile;
  if((item&3)==3&&rotation_bitm(item))return 1;
  /* Recover a previously erased marker, never overwrite another item. */
- if(item!=0xfff1||!BRIDGE->native_items)return 0;
- item=((unsigned short*)BRIDGE->native_items)[index];
+ if(item!=0xfff1||!ACTIVE_ITEMS)return 0;
+ item=((unsigned short*)ACTIVE_ITEMS)[index];
  if(!rotation_bitm(item))return 0;
  unsigned short tag=(item&0xfffc)|3;
  return BCALL(0x8008c970,int(*)(unsigned,const unsigned short*,int,int,int))(field,&tag,x,z,0);
@@ -61,12 +69,12 @@ unsigned native_bridge_protect_structure(unsigned field,const unsigned short*val
  * footprint until the building cleanup can restore it. Live markers are
  * handled by the usual footprint checks (including moves of the same item). */
 static unsigned bridge_rotation_cell_free(unsigned x,unsigned z){
- if(!BRIDGE->native_items||rotation_index(x,z)<0)return 1;
+ if(!ACTIVE_ITEMS||rotation_index(x,z)<0)return 1;
  unsigned field=0;
  for(unsigned dz=0;dz<2;dz++)for(unsigned dx=0;dx<2;dx++){
   int index=rotation_index(x-dx,z-dz);if(index<0)continue;
-  unsigned item=((unsigned short*)BRIDGE->native_items)[index];if(!item)continue;
-  if(!field)field=BCALL(0x80190c44,unsigned(*)(unsigned))(1);
+  unsigned item=((unsigned short*)ACTIVE_ITEMS)[index];if(!item)continue;
+  if(!field)field=BCALL(0x80190c44,unsigned(*)(unsigned))(CITY_ACTIVE?0:1);
   if(!field)return 0;
   unsigned short*tile=BCALL(0x8008c850,unsigned short*(*)(unsigned,unsigned,unsigned,unsigned))(field,x-dx,z-dz,0);
   if(tile&&*tile==((item&0xfffc)|3))continue;
@@ -87,23 +95,25 @@ static int bridge_rotation_allocate(void){
  BRIDGE->native_items=buffer;BRIDGE->native_item_heap=heap;return 1;
 }
 unsigned native_bridge_rotation_get(unsigned item,unsigned x,unsigned z){
- int index=rotation_index(x,z);if(index<0||!BRIDGE->native_items)return 0;
- unsigned stored=((unsigned short*)BRIDGE->native_items)[index];
+ int index=rotation_index(x,z);if(index<0||!ACTIVE_ITEMS)return 0;
+ unsigned stored=((unsigned short*)ACTIVE_ITEMS)[index];
  return stored&&(stored&0xfffc)==(item&0xfffc)?stored:0;
 }
 unsigned native_bridge_rotation_tile(unsigned tile,unsigned fallback){
- if(!BRIDGE->native_items||!tile)return fallback;
- unsigned field=BCALL(0x80190c44,unsigned(*)(unsigned))(1);if(!field)return fallback;
+ if(!ACTIVE_ITEMS||!tile)return fallback;
+ unsigned field=BCALL(0x80190c44,unsigned(*)(unsigned))(CITY_ACTIVE?0:1);if(!field)return fallback;
  unsigned blocks=BWORD(field,4),width=BWORD(field,8),height=BWORD(field,12);
- if(!blocks||width<6||height<6||width>32||height>32)return fallback;
+ if(!blocks||!width||!height||width>32||height>32)return fallback;
  if(!((blocks>=0x80004000&&blocks<0x81800000)||(blocks>=0x90000000&&blocks<0x94000000)))return fallback;
  /* dFdBase_c::mBlocks points to dFdBlock_c records; each mItems array stores
   * 256 item IDs. Reconstruct the acre index while keeping town coordinates. */
- for(unsigned bz=1;bz<=5;bz++)for(unsigned bx=1;bx<=5;bx++){
+ for(unsigned bz=0;bz<height;bz++)for(unsigned bx=0;bx<width;bx++){
   unsigned items=BWORD(blocks+(bx+bz*width)*0x24,4);
   if(items&&tile>=items&&tile-items<512&&!((tile-items)&1)){
-   unsigned index=(bz-1)*1280+(bx-1)*256+(tile-items)/2;
-   unsigned item=((unsigned short*)BRIDGE->native_items)[index];
+   unsigned cell=(tile-items)/2;
+   int index=rotation_index(bx*16+cell%16,bz*16+cell/16);
+   if(index<0)return fallback;
+   unsigned item=((unsigned short*)ACTIVE_ITEMS)[index];
    return item&&(item&0xfffc)==(BHALF(tile,0)&0xfffc)?item&3:fallback;
   }
  }
@@ -125,19 +135,19 @@ static void bridge_rotation_commit(unsigned item,unsigned x,unsigned z){
  PlacementPlan**link=(PlacementPlan**)&BRIDGE->placement_plans;
  while(*link){PlacementPlan*p=*link;
   if(p->x==x&&p->z==z&&(p->item&0xfffc)==(item&0xfffc)){
-   int index=rotation_index(x,z);if(index>=0&&BRIDGE->native_items)((unsigned short*)BRIDGE->native_items)[index]=p->item;
+   int index=rotation_index(x,z);if(index>=0&&ACTIVE_ITEMS)((unsigned short*)ACTIVE_ITEMS)[index]=p->item;
    *link=p->next;BCALL(0x80440220,void(*)(unsigned,void*))(p->heap,p);return;
   }link=&p->next;
  }
 }
 static void bridge_rotation_remove(unsigned item,unsigned x,unsigned z){
  int index=rotation_index(x,z);
- if(index>=0&&native_bridge_rotation_get(item,x,z))((unsigned short*)BRIDGE->native_items)[index]=0;
+ if(index>=0&&native_bridge_rotation_get(item,x,z))((unsigned short*)ACTIVE_ITEMS)[index]=0;
 }
 static void bridge_rotation_move(unsigned x,unsigned z,unsigned nx,unsigned nz,unsigned rotation){
  /* Move the canonical ID with its anchor when native push/pull commits. */
- int from=rotation_index(x,z),to=rotation_index(nx,nz);if(from<0||to<0||!BRIDGE->native_items)return;
- unsigned short*items=(unsigned short*)BRIDGE->native_items;unsigned item=items[from];
+ int from=rotation_index(x,z),to=rotation_index(nx,nz);if(from<0||to<0||!ACTIVE_ITEMS)return;
+ unsigned short*items=(unsigned short*)ACTIVE_ITEMS;unsigned item=items[from];
  if(item){items[from]=0;items[to]=(item&0xfffc)|(rotation&3);}
 }
 static void bridge_rotation_tick(void){

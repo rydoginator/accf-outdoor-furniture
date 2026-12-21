@@ -87,7 +87,7 @@ def verify(package, executable, rels):
     expected = [resolved[k] for k in sorted(resolved) if k.startswith("call_")]
     assert expected==[code.word(0x80770e00+layout.get("private_shift", 0)+4*i) for i in range(len(expected))]
     verify_modules(rels,layout)
-    print(f"PASS {region}: reconstructed package, arena and stack bounds, hook instructions, 183 call slots and actor REL signatures")
+    print(f"PASS {region}: reconstructed package, arena and stack bounds, hook instructions, 189 call slots and actor REL signatures")
 
 
 if __name__=="__main__":

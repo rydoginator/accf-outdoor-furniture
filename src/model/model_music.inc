@@ -62,7 +62,7 @@ static void music_stop(Cache*c){
  * fall through to their original functions and room state. */
 int music_select(Cache**cp,const u16*item){
  Cache*c=*cp;if(!c||!town()||c->music_menu_active!=1)return 0;
- void*field=FN(0x80190c44,void*(*)(int))(1);
+ void*field=outdoor_field();
  u16*t=tile_at(field,c->music_menu_x,c->music_menu_z);
  if(t!=c->music_menu_tile||!t||*t!=c->music_menu_item)return 0;
  FurnitureState *r=state_find(c->music_menu_x,c->music_menu_z,*t,1);if(!r)return 1;
@@ -87,7 +87,7 @@ int music_select(Cache**cp,const u16*item){
  * MWCC passes a hidden pointer to the returned two-byte Item. */
 int music_current(Cache**cp,u16*out){
  Cache*c=*cp;if(!c||!town()||c->music_menu_active!=1||!out)return 0;
- void*field=FN(0x80190c44,void*(*)(int))(1);
+ void*field=outdoor_field();
  u16*t=tile_at(field,c->music_menu_x,c->music_menu_z);
  if(!t||t!=c->music_menu_tile||*t!=c->music_menu_item)return 0;
  FurnitureState*r=state_find(c->music_menu_x,c->music_menu_z,*t,0);

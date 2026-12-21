@@ -202,7 +202,17 @@ static int tv_native_tick(Cache*c,u32 heap,int program){
  }
  return 1;
 }
-void tv_tick(Cache **cp){
+void tv_tick(Cache **cp,u32 caller){
+ /* The city creates FG_DRAW with mDrawFurniture off. The next native
+  * instructions load sManager for draw(view,DRAW_MODEL). Enable its
+  * furniture pass even before a first draw has allocated our cache. */
+ if(CITY_BANK && town() && mem(caller)){
+  u32 hi=WORD(caller,0),lo=WORD(caller,8);
+  if((hi>>16)==0x3c60 && (lo>>16)==0x3863 && WORD(caller,12)==0x38a00000u){
+   u32 manager=(hi<<16)+(s32)(short)lo;
+   if(mem(manager)&&!(manager&3))*(u8*)manager=1;
+  }
+ }
  Cache *c=*cp;if(!c||!town())return;
 #ifdef OF_POINTER_DEBUG
  c->prev_draw_ticks=c->draw_ticks;c->prev_draw_calls=c->draw_calls;c->prev_fallback=c->draw_fallback;c->prev_native=c->draw_native;
@@ -221,7 +231,7 @@ void tv_tick(Cache **cp){
  FN(native_export(17),void(*)(void))();
  FN(native_export(28),void(*)(u32))(c->fg_manager);
  install_grab_hook(c);
- void *field=FN(0x80190c44,void*(*)(int))(1);
+ void *field=outdoor_field();
  void *player=FN(0x800fbc7c,void*(*)(int))(4);float *pp=player?(float*)((u8*)player+0x64):0;
  /* Refresh diagnostics and reconcile removed tile state. Model resources
   * stay warm until a new allocation actually needs the memory. */
