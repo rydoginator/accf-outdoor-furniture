@@ -32,6 +32,27 @@ _Static_assert(0x807ffe40u+12*4<=0x807fff00u,"rest diagnostics bounds");
 #define M 64
 typedef struct { u16 *tile; u16 id, angle; } Rotation;
 #define MUSIC_VOICES 1
+/* Two banks of eight GX candidates allow a handover at the frustum edge. */
+#define LIGHT_SLOTS 8
+typedef struct {
+ u16 base;
+ signed char x,y,z;
+ u8 radius,r,g,b,track;
+} LightProperties;
+typedef struct {
+ const LightProperties *prop;
+ u32 seen;
+ float y,score,weight,sphere[4];
+ u16 id;
+ u8 x,z,top,angle,active,default_on,frame,dirty,level,size,loop;
+} OutdoorLight;
+typedef struct {u32 flags,body[16];} WorldLightObj;
+typedef struct {
+ WorldLightObj obj;
+ float pos[3];
+ u32 color,radius;
+} LightSnapshot;
+typedef struct {const LightProperties *prop; float weight; u16 base;} LightProfile;
 typedef struct { u32 handle,id; int slot,retry; float mix; } MusicVoice;
 typedef struct {u32 obj,res;u16 frames;u16 attempted;} ChrSlot;
 typedef struct {Slot design;u32 archive,bound;} DisplayResources;
@@ -80,6 +101,12 @@ typedef struct { FurnitureSlot *furniture; u32 furniture_count,furniture_peak; R
 
  u32 fg_manager,fg_ticks,native_ftr_links;
  u32 anim_tick,anim_allocator[4];
+ OutdoorLight lights[LIGHT_SLOTS*2],*light_order[LIGHT_SLOTS*2];
+ u32 light_field,light_tick,light_fade;
+ float light_x,light_z;
+ LightProfile light_profiles[32];
+ LightSnapshot light_batch[LIGHT_SLOTS];
+ u8 light_count,light_replay,light_taken,light_worst;
  u32 anim_frame[128],anim_seen[128],anim_owner[128];
  /* Indexed by persistent tabletop slot, independent of the ground state
   * array and the BRRES controller shared by every copy of a model. */

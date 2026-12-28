@@ -854,5 +854,33 @@
  "call_city_dField_c_create": [
   2485190656,
   4294901760
+ ],
+ "light_import": [
+  2485190656,
+  4294901760
+ ],
+ "call_light_dLight_setPointLight": [
+  2485190656,
+  4294901760
+ ],
+ "call_light_dSTR_isForceClosed": [
+  945815552,
+  4294967295
+ ],
+ "call_light_dEnvironment_c_isCloudy": [
+  2156724224,
+  4294901760
+ ],
+ "call_light_m3d_getCurrentCameraID": [
+  2154627072,
+  4294901760
+ ],
+ "call_light_m3d_getLightSettingP": [
+  2154627072,
+  4294901760
+ ],
+ "call_light_switch": [
+  738459648,
+  4294967295
  ]
 }

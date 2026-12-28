@@ -248,9 +248,12 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  Cache *c=*cache;
  /* The legacy classifier uses HNW_FUNC=0x100 for gyroids. Native dispatch
   * uses BITM function 0x25, so category 12 must also publish model readiness. */
- int func=furniture_function((u16)id);
+ u8 *meta=furniture_bitm((u16)id);
+ if(meta&&!outdoor_display_kind(meta[0x166]))meta=0;
+ int func=kind==12?HNW_FUNC:meta?meta[0x171]:0;
+ int sz=kind==12?0:meta&&(meta[0x179]>>4)<=2?meta[0x179]>>4:-1;
  int native_kind=native_render_admitted(func,kind);
- if(!c){u32 free=0,largest=0;int w,h;dimensions(kind==12?0:footprint((u16)id),0,&w,&h);
+ if(!c){u32 free=0,largest=0;int w,h;dimensions(sz,0,&w,&h);
  if(!heap_stats(heap,&free,&largest)||!furniture_memory_safe(free,largest,sizeof(Cache)+32))return furniture_proxy(0,base,w,h,kind,transfer_ghost);
  c=FN(0x8043fea4,Cache*(*)(u32,u32,int))(sizeof(Cache),heap,32);if(!c)return furniture_proxy(0,base,w,h,kind,transfer_ghost);c->furniture=0;c->furniture_count=0;c->furniture_peak=0;for(int i=0;i<ROT_COUNT;i++)c->rotations[i].tile=0;c->a_held=0;c->grab_player=0;c->grab_tile=0;c->grab_anim=-1;c->grab_step=0;c->grab_pause=0;c->grab_sync=0;c->grab_frames=0;c->player_rel=0;c->grab_turn_lock=0;c->grab_neutral=0;c->motion_sound_initialized=c->transfer_sound_initialized=0;c->motion_audio_buffer=0;c->motion_audio_attempt=0;c->motion_sound_id=0;c->motion_sound_started=0;
  c->grab_commit=0;c->rest_contact_frames=0;c->rest_contact_x=-1;c->rest_contact_z=-1;c->rest_contact_q=-1;c->rest_phase=0;c->rest_player=0;c->rest_tile=0;c->rest_roll_tile=0;c->grab_root_progress=frame_float(0);c->music_extra_base=0;c->music_menu_tile=0;c->music_menu_active=0;c->music_close_guard=0;c->music_bgm_handle=0;
@@ -272,6 +275,8 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  c->pointer_hold[0]=0xffffffffu;
 
  c->fg_manager=0;c->fg_ticks=0;c->native_ftr_links=0;c->anim_tick=0;c->hnw_request=0;
+ c->light_field=c->light_tick=c->light_fade=0;
+ for(int i=0;i<32;i++)c->light_profiles[i].base=0;
  c->model_heap=c->model_heap_size=c->model_heap_retry=0;
  c->gpu_matrices=0;c->gpu_used=c->gpu_retry=0;
  c->pressure_tick=0;c->load_stamp=c->load_polls=c->priority_stamp=0;c->priority_count=0;
@@ -314,12 +319,13 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
   * facing with only the parent's live rotation, never its translation. */
  int top_turn=top&&c->grab_tile&&c->grab_step==1&&(c->grab_direction&1)&&
               c->grab_x==top[4]&&c->grab_z==top[5];
- int sz=kind==12?0:footprint((u16)id),native_w,native_h;dimensions(sz,native_angle,&native_w,&native_h);
+ int native_w,native_h;dimensions(sz,native_angle,&native_w,&native_h);
  /* Keep polling the shared model loader until it completes, even while
   * the native actor RELs or a reservation are unavailable. */
  if(scene==0&&!top&&!transfer_ghost)stream_prioritized(c,heap,native_field,entry);
  FurnitureSlot*warm=slot_find(c,item);
  if(warm)warm->last_used=c->anim_tick;
+ u32 pose_actor=0;
  int linked=native_ftr_link(c,scene);
  if(linked&&!transfer_ghost)native_draw((u16)id,native_x,native_z,native_angle,native_pos,native_w,native_h);
  if(!transfer_ghost&&native_kind && FN(native_export(31),int(*)(int,int,int))(native_x,native_z,2)) {
@@ -336,11 +342,11 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
    if(native_angle==1){rx=-si;rz=-co;}else if(native_angle==2){rx=-co;rz=si;}else if(native_angle==3){rx=si;rz=co;}
    pose[0]-=half*rx;pose[2]-=half*rz;
   }
-  if(FN(native_export(29),int(*)(int,int,void*,int))(native_x,native_z,pose,yaw)){
+  if((pose_actor=FN(native_export(29),u32(*)(int,int,void*,int))(native_x,native_z,pose,yaw))){
 #ifdef OF_POINTER_DEBUG
    ++c->draw_native;
 #endif
-   return 1;
+   goto rendered;
   }
  }
  /* Each town frame may initiate a bounded batch of native asynchronous
@@ -501,6 +507,9 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  if(screen){for(int i=0;i<9;i++)WORD(screen,0x40+i*4)=saved[i];for(int i=0;i<4;i++)WORD(screen,0x144+i*4)=tlut[i];}
  FN(0x802466e8,void(*)(u32))(0xffffffffu);
  if(scene==0x38)WORD(0x807ffe98u,0)++;
+rendered:
+ if(!scene&&!transfer_ghost&&kind==3&&(func==1||func==2||func==10))
+  light_seen(c,id,native_x,native_z,native_angle,native_pos,(TableItem*)top,native_field,meta,(u8*)pose_actor);
  return 1;
 }
 

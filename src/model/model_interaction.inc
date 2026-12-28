@@ -2,9 +2,13 @@
  * and the contacted side. daFtrChest_c and daFtrTv(F)_c also require
  * SIDE_FRONT in their switch handlers. Outdoor tiles have no indoor
  * hold-list entry, so supply its side using the original REL getDir. */
+static const LightProperties *light_properties(u8 *);
 static int furniture_tap_allowed(Cache*c,u16*tile,int facing){
  u8*b=furniture_bitm(*tile);if(!b)return 1;
  unsigned f=b[0x171];
+ /* Looping fire models have no extinguished animation. Do not synthesize
+  * a switch request on a short grab. FAW actors own their own switches. */
+ if(f==1||f==2){const LightProperties*p=light_properties(b);if(p&&!p->r)return 0;}
  if(!(b[0x188]&4u)&&!(f>=0x16&&f<=0x1a)&&f!=0x21&&f!=0x22)return 1;
  u32 manager=display_module(115,0x5694);
  if(!manager||WORD(manager,0x2444)!=0xa0830000u||WORD(manager,0x2448)!=0x2804e000u)return 0;

@@ -91,6 +91,7 @@ start:
  .long transfer_pick_sound-start
  .long transfer_pick_state-start
  .long city_drop_scene-start
+ .long native_bridge_light-start
 .section .text,"ax"
 table_effect:
  # playPutEffect keeps its dFgMngPlayerState_c in r30. Layer 1 already

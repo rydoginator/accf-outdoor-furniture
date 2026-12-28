@@ -23,10 +23,13 @@ for revision, filename in (("RUUE01_00", "main.dol"), ("RUUP01_00", "main_pal.do
     mapping = {name: (addr, size) for addr, (name, size) in symbols(revision).items()}
     targets = resolve_layout((root / filename).read_bytes())
     assert set(hooks) <= targets.keys()
-    assert sum(key.startswith("call_") for key in targets) == 189
+    assert sum(key.startswith("call_") for key in targets) == 195
     for key, resolved in targets.items():
-        if key.startswith("call_city_"):
-            cls, method = key[len("call_city_"):].rsplit("_", 1)
+        if key == "call_light_switch":
+            assert mapping["set__Q24dSTR7light_cFiiif"][0] == resolved
+            continue
+        if key.startswith(("call_city_", "call_light_")):
+            cls, method = key.split("_", 2)[2].rsplit("_", 1)
             prefix = f"{method}__{len(cls)}{cls}"
             assert [a for sym, (a, _) in mapping.items() if sym.startswith(prefix)] == [resolved], key
             continue

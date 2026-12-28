@@ -27,6 +27,9 @@ cache:
  .long table_motion-start
  .long table_budget-start
  .long transfer_audio_ready-start
+ .long furniture_light_import-start
+ .long light_properties-start
+ .include "light_properties.inc"
 entry:
  # Only Draw1Mat1Shp called by the outdoor field entry renderer.
  mflr 11

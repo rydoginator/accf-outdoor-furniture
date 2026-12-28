@@ -9,6 +9,13 @@
 #define CITY_D_NPC_CAN_PUT_ITEM_ON_UNIT OF_NATIVE_SLOT(186)
 #define CITY_D_SCENE_IS_SCENE_ATTR OF_NATIVE_SLOT(188)
 #define CITY_D_FIELD_C_CREATE OF_NATIVE_SLOT(185)
+/* Sorted call_light_* entries, appended after the city calls. */
+#define LIGHT_CLOUDY OF_NATIVE_SLOT(189)
+#define LIGHT_POINT OF_NATIVE_SLOT(190)
+#define LIGHT_CLOSED OF_NATIVE_SLOT(191)
+#define LIGHT_CAMERA OF_NATIVE_SLOT(192)
+#define LIGHT_SETTING OF_NATIVE_SLOT(193)
+#define LIGHT_SWITCH OF_NATIVE_SLOT(194)
 #define OF_NATIVE(a) (__builtin_constant_p(a) ? (\
     (unsigned)(a) == 0x80004338u ? OF_NATIVE_SLOT(0) : \
     (unsigned)(a) == 0x8000443cu ? OF_NATIVE_SLOT(1) : \

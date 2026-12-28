@@ -316,7 +316,14 @@
    "call_city_dNpc_getActorOnUnit": 2148473724,
    "call_city_dNpc_canPutItemOnUnit": 2148474352,
    "call_city_dScene_isSceneAttr": 2148935060,
-   "call_city_dField_c_create": 2149125440
+   "call_city_dField_c_create": 2149125440,
+   "light_import": 2149859424,
+   "call_light_dLight_setPointLight": 2148323016,
+   "call_light_dSTR_isForceClosed": 2148968572,
+   "call_light_dEnvironment_c_isCloudy": 2149150880,
+   "call_light_m3d_getCurrentCameraID": 2150295932,
+   "call_light_m3d_getLightSettingP": 2150295956,
+   "call_light_switch": 2148957956
   },
   "addresses": {
    "80004000": 2147500032,
@@ -595,7 +602,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   }
  },
  "RUUP01": {
@@ -915,7 +923,14 @@
    "call_city_dNpc_getActorOnUnit": 2148474076,
    "call_city_dNpc_canPutItemOnUnit": 2148474704,
    "call_city_dScene_isSceneAttr": 2148934212,
-   "call_city_dField_c_create": 2149124660
+   "call_city_dField_c_create": 2149124660,
+   "light_import": 2149858992,
+   "call_light_dLight_setPointLight": 2148323368,
+   "call_light_dSTR_isForceClosed": 2148967724,
+   "call_light_dEnvironment_c_isCloudy": 2149150100,
+   "call_light_m3d_getCurrentCameraID": 2150295500,
+   "call_light_m3d_getLightSettingP": 2150295524,
+   "call_light_switch": 2148957108
   },
   "addresses": {
    "80004000": 2147500032,
@@ -1194,7 +1209,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   }
  },
  "RUUE01_01": {
@@ -1761,7 +1777,14 @@
    "call_city_dNpc_getActorOnUnit": 2148473724,
    "call_city_dNpc_canPutItemOnUnit": 2148474352,
    "call_city_dScene_isSceneAttr": 2148935352,
-   "call_city_dField_c_create": 2149125732
+   "call_city_dField_c_create": 2149125732,
+   "light_import": 2149859716,
+   "call_light_dLight_setPointLight": 2148323016,
+   "call_light_dSTR_isForceClosed": 2148968864,
+   "call_light_dEnvironment_c_isCloudy": 2149151172,
+   "call_light_m3d_getCurrentCameraID": 2150296224,
+   "call_light_m3d_getLightSettingP": 2150296248,
+   "call_light_switch": 2148958248
   },
   "words": {
    "menu": 2147549460,
@@ -1789,7 +1812,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   },
   "revision": 1,
   "sha1": "a1ce84f78986b18c7b63c4c58b61841117f8c087"
@@ -2358,7 +2382,14 @@
    "call_city_dNpc_getActorOnUnit": 2148474076,
    "call_city_dNpc_canPutItemOnUnit": 2148474704,
    "call_city_dScene_isSceneAttr": 2148934504,
-   "call_city_dField_c_create": 2149124952
+   "call_city_dField_c_create": 2149124952,
+   "light_import": 2149859284,
+   "call_light_dLight_setPointLight": 2148323368,
+   "call_light_dSTR_isForceClosed": 2148968016,
+   "call_light_dEnvironment_c_isCloudy": 2149150392,
+   "call_light_m3d_getCurrentCameraID": 2150295792,
+   "call_light_m3d_getLightSettingP": 2150295816,
+   "call_light_switch": 2148957400
   },
   "words": {
    "menu": 2147549460,
@@ -2386,7 +2417,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   },
   "revision": 1,
   "sha1": "ea332f76b84bf46e4e0d78786d7cd02bcfb95d11"
@@ -2956,7 +2988,14 @@
    "call_city_dNpc_getActorOnUnit": 2148474420,
    "call_city_dNpc_canPutItemOnUnit": 2148475048,
    "call_city_dScene_isSceneAttr": 2148934312,
-   "call_city_dField_c_create": 2149124660
+   "call_city_dField_c_create": 2149124660,
+   "light_import": 2149859840,
+   "call_light_dLight_setPointLight": 2148323712,
+   "call_light_dSTR_isForceClosed": 2148967824,
+   "call_light_dEnvironment_c_isCloudy": 2149150100,
+   "call_light_m3d_getCurrentCameraID": 2150296348,
+   "call_light_m3d_getLightSettingP": 2150296372,
+   "call_light_switch": 2148957208
   },
   "words": {
    "menu": 2147549460,
@@ -2984,7 +3023,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   },
   "revision": 1,
   "sha1": "d8c68954e6e4f1af8d94b60e05abaf647d6e4923"
@@ -3554,7 +3594,14 @@
    "call_city_dNpc_getActorOnUnit": 2148474420,
    "call_city_dNpc_canPutItemOnUnit": 2148475048,
    "call_city_dScene_isSceneAttr": 2148934604,
-   "call_city_dField_c_create": 2149124952
+   "call_city_dField_c_create": 2149124952,
+   "light_import": 2149860132,
+   "call_light_dLight_setPointLight": 2148323712,
+   "call_light_dSTR_isForceClosed": 2148968116,
+   "call_light_dEnvironment_c_isCloudy": 2149150392,
+   "call_light_m3d_getCurrentCameraID": 2150296640,
+   "call_light_m3d_getLightSettingP": 2150296664,
+   "call_light_switch": 2148957500
   },
   "words": {
    "menu": 2147549460,
@@ -3582,7 +3629,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   },
   "revision": 2,
   "sha1": "992c2be051507b787a82938cb8ee16924ba1f775"
@@ -4152,7 +4200,14 @@
    "call_city_dNpc_getActorOnUnit": 2148473852,
    "call_city_dNpc_canPutItemOnUnit": 2148474480,
    "call_city_dScene_isSceneAttr": 2148934208,
-   "call_city_dField_c_create": 2149124652
+   "call_city_dField_c_create": 2149124652,
+   "light_import": 2149865280,
+   "call_light_dLight_setPointLight": 2148323096,
+   "call_light_dSTR_isForceClosed": 2148967720,
+   "call_light_dEnvironment_c_isCloudy": 2149150092,
+   "call_light_m3d_getCurrentCameraID": 2150301788,
+   "call_light_m3d_getLightSettingP": 2150301812,
+   "call_light_switch": 2148957104
   },
   "words": {
    "menu": 2147549460,
@@ -4180,7 +4235,8 @@
    "furniture_task": 2485256160,
    "draw": 2485255584,
    "arena_call": 1207964429,
-   "structure_cleanup": 2091527032
+   "structure_cleanup": 2091527032,
+   "light_import": 2485256160
   },
   "revision": 1,
   "sha1": "5f1fcabfeb2212704173ef547883bd54a251905d",

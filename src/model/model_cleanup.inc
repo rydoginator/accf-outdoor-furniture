@@ -1,5 +1,6 @@
 int cleanup_cache(Cache **cache) {
  Cache *c=*cache;if(!c)return 1;
+ c->light_field=0;
  c->pointer_closing=1;c->pointer_tile=0;
  gpu_drain(c);
 #ifdef OF_POINTER_DEBUG

@@ -30,7 +30,7 @@ typedef struct {
     unsigned native_items,native_item_heap,native_item_land,placement_plans;
     NativeInstance *actor_cache[8], *anchor_cache[16];
     unsigned admission_tick, admission_count;
-    unsigned stereo_create,stereo_change,stereo_play,stereo_ready;
+    unsigned stereo_create,stereo_change,stereo_play,stereo_ready,light_frame;
 } NativeBridge;
 #define BRIDGE ((NativeBridge *)0x8080c000u)
 _Static_assert(sizeof(NativeBridge)<0x100,"bridge header bounds");
@@ -322,6 +322,9 @@ static int bridge_install(void) {
         if(BWORD(module,0)==115) {
             BRIDGE->record_bank=(BWORD(BWORD(module,0x10),48)&~3u)+0x20;break;
         }
+    /* Optional daFTR_c::getAnmFrame. The field tick remains available
+     * if the linked module has no unique match. */
+    BRIDGE->light_frame=of_rel_site(actor,0x91cc,12,0x93e1000cu,0x7c7f1b78u,0x386301c8u);
     /* Resolve the complete patch set before the first write. */
     unsigned actor_3ddc=of_rel_site(actor,0x91cc,28,0x93a10024u,0x93810020u,0x7c7c1b78u);
     if(!actor_3ddc)return 0;
@@ -566,6 +569,17 @@ unsigned native_bridge_tick(void) {
         unsigned short *tile=bridge_tile(field,p);
         int removed=!p->field || (tile && *tile!=p->item);
         if(removed&&!p->pinned)p->field=0;
+        /* executeLamp updates the material outdoors but only sets its target
+         * in a lamp room. Supply the missing dSTR::light_c::set call without
+         * triggering indoor switch counting, home flags or room lighting. */
+        if(!removed&&p->lifecycle==NATIVE_ACTIVE&&BWORD(actor,0x394)){
+            unsigned bitm=BWORD(actor,0x3a0),lamp=bitm?BBYTE(bitm,0x187)>>6:0;
+            if((lamp==1||lamp==2)&&!!BWORD(actor,0x384)!=!!BBYTE(actor,0x409)){
+                volatile union {unsigned bits;float value;} speed;speed.bits=0x3dcccccd;
+                BCALL(LIGHT_SWITCH,int(*)(unsigned,int,int,int,float))
+                    (actor+0x380,BBYTE(actor,0x409)!=0,1,lamp==1,speed.value);
+            }
+        }
         if(p->layer){
             TableItem*t=table_at(p->x,p->z);
             if(!t)removed=1;
@@ -880,7 +894,9 @@ unsigned native_bridge_pose(unsigned x,unsigned z,unsigned position,unsigned yaw
     BHALF(p->actor,0x7e)=yaw;
     bridge_transfer_pose(p);
     BCALL(BRIDGE->actor_text+0x4ad8,void (*)(unsigned,int))(p->actor,0);
-    return 1;
+    /* Return the already validated pose owner for immediate draw-time
+     * filtering only. No pointer survives the draw. */
+    return p->actor;
 }
 
 /* Indoor actors use flat matrices. Outdoor models must follow the same world
@@ -899,6 +915,32 @@ unsigned bridge_calc_model(unsigned actor,unsigned matrix,unsigned c,unsigned d,
         for(unsigned row=0;row<12;row+=4)curved[row+3]+=curved[row]*half.value;
     }
     return bridge_original(30,actor,(unsigned)curved,c,d,e,f);
+}
+
+/* A lighting sample never grants ownership or wakes a retired actor.
+ * Return zero for model-only. Pack the native KCOLOR3 alpha above the
+ * presence bit and the low six bits of the instance's animation frame. */
+unsigned native_bridge_light(unsigned x,unsigned z,unsigned layer,unsigned item,unsigned flame) {
+    NativeInstance *p=bridge_find(1,x,z,layer);
+    if(!p||p->item!=item||!p->actor||p->lifecycle!=NATIVE_ACTIVE||
+       bridge_live(p->actor_id)!=p->actor)return 0;
+    unsigned actor=p->actor,bitm=BWORD(actor,0x3a0);
+    unsigned func=bitm?BBYTE(bitm,0x171):0;
+    unsigned level=BBYTE(actor,0x409)?255:0,frame=0;
+    /* daFTR_c::lamp_c::update uses the live value, even during fade-out.
+     * daFtrFaw_c owns a separate fr_m at mLamps.mLamp[4]. */
+    unsigned channel=actor+0x380;
+    if(flame&&func==10&&BWORD(actor,0x94c))channel=actor+0x938;
+    if(flame==1&&func!=10)level=255;
+    else if(BWORD(channel,0x14)){
+        volatile union {unsigned bits;float value;} scale;scale.bits=0x437f0000;
+        level=(int)(*(float*)channel*scale.value);
+    }
+    if(level&&flame&&BRIDGE->actor_text&&BRIDGE->light_frame){
+        frame=(int)BCALL(BRIDGE->light_frame,float(*)(unsigned))(actor);
+        return 3|(level<<8)|((frame&63u)<<2);
+    }
+    return 2|(level<<8);
 }
 
 /* ready=2 queries ownership without changing resource readiness. */

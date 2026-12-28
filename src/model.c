@@ -15,4 +15,5 @@
 #include "model/model_gyroid.inc"
 #include "model/model_tv.inc"
 #include "model/model_cleanup.inc"
+#include "model/model_lighting.inc"
 #include "model/model_render.inc"

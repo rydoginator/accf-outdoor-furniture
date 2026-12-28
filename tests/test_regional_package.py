@@ -39,6 +39,9 @@ def verify_modules(directory, layout=None):
                 if section == 1 and kind != 201: relocated.add(pos & ~3)
         matches = re.findall(rf"unsigned {module}_([a-f0-9]+)=of_rel_site\({module},(0x\w+),(-?\d+),([^;]+)\);",bridge)
         assert matches
+        if module == "actor":
+            frame, = re.findall(r"BRIDGE->light_frame=of_rel_site\(actor,(0x\w+),(\d+),([^;]+)\);", bridge)
+            matches.append(("1d8c", *frame))
         for legacy,expected,delta,values in matches:
             regional = (layout or {}).get('rel_offsets',{}).get(filename,{})
             assert size == regional.get('size',int(expected,16))
@@ -115,7 +118,7 @@ def verify(package, executable, rels):
     mul=pc+((call&0x03fffffc)^0x02000000)-0x02000000
     assert code.word(mul+12)==0xa8040000 and code.word(mul+0x30)==0x4bffff1d
     verify_modules(rels,layout)
-    print(f"PASS {region}: reconstructed package, arena and stack bounds, hook instructions, 189 call slots and actor REL signatures")
+    print(f"PASS {region}: reconstructed package, arena and stack bounds, hook instructions, {len(expected)} call slots and actor REL signatures")
 
 
 if __name__=="__main__":
