@@ -1,0 +1,227 @@
+name: ACCF Outdoor Furniture nightly
+
+on:
+  push:
+    branches: [nightly]
+
+permissions:
+  contents: read
+
+# Let an in-progress release finish before another run changes the same tag.
+concurrency:
+  group: accf-outdoor-furniture-nightly
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'rydoginator/accf-outdoor-furniture' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install PowerPC build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 binutils
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+
+      - name: Build all enabled Riivolution revisions
+        run: |
+          clang --version
+          clang --print-targets | grep -i 'ppc32'
+          ld.lld --version
+          python3 build.py --all-regions
+
+      - name: Validate the combined ZIP with the project installer
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(dist/ACCF_OutdoorFurniture_v*-nightly-????????-all-regions.zip)
+          if (( ${#packages[@]} != 1 )); then
+            echo "::error::Expected one combined nightly ZIP."
+            exit 1
+          fi
+          python3 -m zipfile -t "${packages[0]}"
+          python3 install.py --dry-run --package "${packages[0]}" --destination "$RUNNER_TEMP/riivolution-check"
+
+      # Preserve the exact build ID in the filename for install.py users.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: accf-nightly-${{ github.sha }}
+          path: dist/ACCF_OutdoorFurniture_v*-nightly-*-all-regions.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: accf-nightly-${{ github.sha }}
+          path: ${{ runner.temp }}/nightly
+
+      - name: Publish ZIP and commit changelog
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: nightly-build
+          DOWNLOAD: ACCF_OutdoorFurniture-nightly-all-regions.zip
+        run: |
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          env = os.environ
+          repo, sha, tag = env["GH_REPO"], env["GITHUB_SHA"], env["TAG"]
+          root = f'{env["GITHUB_SERVER_URL"]}/{repo}'
+          name = env["DOWNLOAD"]
+          directory = Path(env["RUNNER_TEMP"]) / "nightly"
+          package, = directory.glob("*.zip")
+          match = re.fullmatch(r"ACCF_OutdoorFurniture_v(\d+\.\d+\.\d+)-nightly-([0-9a-f]{8})-all-regions\.zip", package.name)
+          if not match:
+              raise SystemExit("Unexpected build filename")
+          version, build_id = match.groups()
+
+          def run(*args):
+              return subprocess.check_output(args, text=True, errors="replace").strip()
+
+          def api(path, method="GET", **data):
+              args = ["gh", "api", "--method", method, f"repos/{repo}/{path}"]
+              if data:
+                  args += ["--input", "-"]
+              result = subprocess.run(args, input=json.dumps(data) if data else None,
+                                      capture_output=True, text=True)
+              if result.returncode:
+                  raise RuntimeError(f"{method} {path} failed: {result.stderr.strip()}")
+              return json.loads(result.stdout) if result.stdout.strip() else None
+
+          if api("git/ref/heads/nightly")["object"]["sha"] != sha:
+              print("A newer push has superseded this run. Keeping the current release.")
+              raise SystemExit(0)
+
+          # The rolling tag always points to the last published build, including
+          # when intervening pushes failed to compile or were superseded.
+          previous = None
+          release = None
+          if run("git", "tag", "--list", tag):
+              previous = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
+              release = api(f"releases/tags/{tag}")
+              if release["draft"] or not release["prerelease"] or release.get("immutable"):
+                  raise SystemExit("The nightly tag must refer to an editable prerelease.")
+              if previous == sha:
+                  print("This commit is already published.")
+                  raise SystemExit(0)
+
+          # Bootstrap from the closest reachable version tag on the first run.
+          base = previous
+          if not base:
+              nearest = subprocess.run(
+                  ["git", "describe", "--tags", "--abbrev=0", "--match", "[0-9]*",
+                   "--match", "v[0-9]*", sha], capture_output=True, text=True)
+              if nearest.returncode == 0:
+                  base = run("git", "rev-parse", f"refs/tags/{nearest.stdout.strip()}^{{commit}}")
+
+          revs = f"{base}..{sha}" if base else sha
+          total = int(run("git", "rev-list", "--count", revs))
+          commits = run("git", "log", "--max-count=100", "--format=%H%x09%s", revs)
+          link = f"{root}/releases/download/{tag}/{name}"
+          digest = hashlib.sha256(package.read_bytes()).hexdigest()
+          title = f"ACCF Outdoor Furniture v{version} Nightly ({build_id})"
+          notes = [
+              f"**[Download all regions]({link})** · [Build log]({root}/actions/runs/{env['GITHUB_RUN_ID']})",
+              "",
+              "Experimental Riivolution build. Back up your save and boot the game from a fresh start.",
+              "Extract `riivolution/` and `outfurn/` side by side to the SD root or Dolphin's `Load/Riivolution/`.",
+              f"For `install.py`, rename the ZIP to `{package.name}`.",
+              "",
+              f"## Commit changelog ({total})",
+              "",
+          ]
+          if base:
+              notes += [f"[Compare {base[:8]} to {sha[:8]}]({root}/compare/{base}...{sha})", ""]
+          # Keep commit subjects out of the shell and render them as plain text.
+          for line in commits.split("\n") if commits else []:
+              commit, _, subject = line.partition("\t")
+              subject = subject.replace("`", "ʼ").strip() or "(no subject)"
+              if len(subject) > 280:
+                  subject = subject[:279] + "…"
+              notes.append(f"- [`{commit[:8]}`]({root}/commit/{commit}) `{subject}`")
+          if total > 100:
+              notes.append(f"\nShowing the newest 100 commits. [Full history]({root}/commits/{sha})")
+          if total == 0:
+              notes.append(f"Built from [`{sha[:8]}`]({root}/commit/{sha}).")
+          notes += ["", f"SHA-256: `{digest}`"]
+          body = "\n".join(notes)
+          notes_file = directory / "release.md"
+          notes_file.write_text(body + "\n", encoding="utf-8")
+
+          if not release:
+              asset = directory / name
+              package.rename(asset)
+              run("gh", "release", "create", tag, str(asset), "--target", sha,
+                  "--title", title, "--notes-file", str(notes_file), "--prerelease", "--latest=false")
+          else:
+              # Upload first. Keep the last working ZIP available for rollback
+              # until GitHub has accepted the new asset, notes and tag.
+              rid = release["id"]
+              old = next((a for a in release["assets"] if a["name"] == name), None)
+              staging = directory / f"pending-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}.zip"
+              package.rename(staging)
+              run("gh", "release", "upload", tag, str(staging))
+              uploaded = api(f"releases/{rid}")["assets"]
+              new = next(a for a in uploaded if a["name"] == staging.name)
+
+              def rename(asset, filename):
+                  api(f"releases/assets/{asset['id']}", "PATCH", name=filename)
+
+              def remove(asset):
+                  api(f"releases/assets/{asset['id']}", "DELETE")
+
+              saved = edited = False
+              try:
+                  if new["size"] != staging.stat().st_size or new["state"] != "uploaded":
+                      raise RuntimeError("Incomplete release upload")
+                  if new.get("digest") and new["digest"] != "sha256:" + digest:
+                      raise RuntimeError("Uploaded ZIP digest mismatch")
+                  if old:
+                      rename(old, f"backup-{old['id']}.zip")
+                      saved = True
+                  rename(new, name)
+                  api(f"releases/{rid}", "PATCH", name=title, body=body, prerelease=True, make_latest="false")
+                  edited = True
+                  api(f"git/refs/tags/{tag}", "PATCH", sha=sha, force=True)
+              except Exception:
+                  # A lost HTTP response can follow a successful tag update.
+                  if api(f"git/ref/tags/{tag}")["object"]["sha"] != sha:
+                      remove(new)
+                      if saved:
+                          rename(old, name)
+                      if edited:
+                          api(f"releases/{rid}", "PATCH", name=release["name"], body=release["body"])
+                      raise
+              if old:
+                  try:
+                      remove(old)
+                  except RuntimeError as error:
+                      print(f"::warning::Could not remove previous ZIP: {error}")
+          print(f"Published {root}/releases/tag/{tag}")
+          with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(body + "\n")
