@@ -26,11 +26,26 @@ static void* furniture_loop_chr(Cache*c,FurnitureSlot*f,u32 heap,u32 model,u32 r
  }
  return a->obj?(void*)a->obj:0;
 }
-static void* furniture_chr(Cache*c,Slot*s,u32 heap,u32 model,u16*tile,int x,int z){
+/* daFtrTvF plays the door clip in both directions. Keep its cursor across
+ * movement and actor eviction. A newly loaded powered TV starts open. */
+static unsigned top_tv_frame(Cache*c,const TableItem*top,unsigned frames,int on){
+ TableLayer*l=table_layer();
+ if(!l||!frames)return 0;
+ unsigned i=top-l->slots;if(i>=128)return 0;
+ unsigned frame=c->top_anim[i].frame;
+ if(c->top_anim[i].item!=top->item)frame=on?frames-1:0;
+ else if(c->top_anim[i].tick!=c->anim_tick){
+  if(on&&frame+1<frames)++frame;
+  else if(!on&&frame)--frame;
+ }
+ c->top_anim[i].tick=c->anim_tick;c->top_anim[i].item=top->item;
+ return c->top_anim[i].frame=frame<frames?frame:frames-1;
+}
+static void* furniture_chr(Cache*c,Slot*s,u32 heap,u32 model,u16*tile,int x,int z,const TableItem*top){
  int func=furniture_function(s->id);ChrSlot*a=&((FurnitureSlot*)s)->chr;
  int mode=0; /* 1 loop; 2 switch loop; 3 reversible one-shot; 4 gyroid; 5 storage */
  if(func==2||func==0x0e||func==0x11||func==0x14||func==0x1d||func==0x32)mode=1;
- else if(func==5||func==6||func==0x0a)mode=2;
+ else if(func==5||func==6||func==0x0a||func==0x1f||func==0x20)mode=2;
  else if(func==7||func==9||func==0x22)mode=3;
  else if(func==HNW_FUNC)mode=4;
  else if(func>=0x16&&func<=0x18)mode=5;
@@ -54,6 +69,8 @@ static void* furniture_chr(Cache*c,Slot*s,u32 heap,u32 model,u16*tile,int x,int 
  }
  if(!a->obj||!a->frames)return 0;
  int on=st&&(st->angle&(func==0x22?4:8));
+ if(top)on=func==0x22?(top->flags&4)!=0:(top->flags&1)!=0;
+ if(func==0x1f||func==0x20)on=top?(top->song!=EMPTY_ITEM&&(top->flags>>1)):(st&&st->index);
  if(mode==5)on=c->music_menu_active==2&&c->music_menu_x==x&&c->music_menu_z==z;
  u32 frame=0;
  if(mode==1)frame=c->anim_tick%a->frames;
@@ -62,6 +79,7 @@ static void* furniture_chr(Cache*c,Slot*s,u32 heap,u32 model,u16*tile,int x,int 
   for(int k=0;k<HNW_MAX;k++){HnwVoice*v=c->hnw+k;if(v->active&&v->id==*tile&&v->x==x&&v->z==z&&v->phase>frame_float(0)&&v->phase<=frame_float(1)){frame=(int)(frame_float(a->frames)*v->phase);break;}}
  }else if(mode==2&&on)frame=c->anim_tick%a->frames;
  else if(mode==3||mode==5){
+  if(top&&func==0x22)frame=top_tv_frame(c,top,a->frames,on);
   if(!st&&mode==5&&tile&&on)st=state_find(x,z,*tile,1);
   if(st){int k=(int)(st-STATES);u32 owner=((u32)st->id<<16)|((u32)st->x<<8)|st->z;
    if(c->anim_owner[k]!=owner){c->anim_owner[k]=owner;c->anim_seen[k]=c->anim_tick;c->anim_frame[k]=0;}
@@ -183,6 +201,35 @@ static int furniture_proxy(Cache*c,const float*base,int w,int h,int kind,int gho
 #endif
  return 1;
 }
+int table_budget(u16 item){
+ Cache*c=*(Cache**)0x8081000cu;
+ if(!c||!c->player_rel||WORD(c->player_rel,0x131e8)!=0x889f22dc||c->grab_tile)return 0;
+ WORD(0x8080c120u,0)=c->player_rel;
+ return !item||cache_can_place(c,outdoor_field(),item,0,0);
+}
+int table_motion(int x,int z,int native_w,int native_h,float*pose,float*out_co,float*out_si){
+ Cache*c=*(Cache**)0x8081000cu;
+  float half=frame_float(16),zero=frame_float(0),co=frame_float(1),si=zero;
+  float cx=native_w==2?half:zero,cz=native_h==2?half:zero;
+  int yaw=0;
+  if(c&&c->grab_tile&&x==c->grab_x&&z==c->grab_z&&c->grab_step==1){
+   int d=c->grab_direction;float t=grab_visual_progress(c);
+   if(d==1||d==3){
+    yaw=c->turn_angle;co=c->turn_cos;si=c->turn_sin;
+    if(native_w!=native_h){
+     int ox=(c->turn_pivot_x-c->grab_x)*32,oz=(c->turn_pivot_z-c->grab_z)*32;
+     float hx=frame_float(ox<0?-ox:ox),hz=frame_float(oz<0?-oz:oz);if(ox<0)hx=-hx;if(oz<0)hz=-hz;
+     float dx=cx-hx,dz=cz-hz;cx=hx+dx*co+dz*si;cz=hz+dz*co-dx*si;
+    }
+   }else{
+    float dist=frame_float(32)*t;if(d==2)dist=-dist;
+    if(c->grab_dx>0)cx+=dist;if(c->grab_dx<0)cx-=dist;
+    if(c->grab_dz>0)cz+=dist;if(c->grab_dz<0)cz-=dist;
+   }
+  }
+  pose[0]+=cx;pose[2]+=cz;
+ *out_co=co;*out_si=si;return yaw;
+}
 #ifdef OF_POINTER_DEBUG
 static int draw_furniture_impl(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u32 caller_lr) {
 #else
@@ -205,7 +252,7 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  int native_kind=native_render_admitted(func,kind);
  if(!c){u32 free=0,largest=0;int w,h;dimensions(kind==12?0:footprint((u16)id),0,&w,&h);
  if(!heap_stats(heap,&free,&largest)||!furniture_memory_safe(free,largest,sizeof(Cache)+32))return furniture_proxy(0,base,w,h,kind,transfer_ghost);
- c=FN(0x8043fea4,Cache*(*)(u32,u32,int))(sizeof(Cache),heap,32);if(!c)return furniture_proxy(0,base,w,h,kind,transfer_ghost);c->furniture=0;c->furniture_count=0;c->furniture_peak=0;for(int i=0;i<ROT_COUNT;i++)c->rotations[i].tile=0;c->a_held=0;c->grab_player=0;c->grab_tile=0;c->grab_anim=-1;c->grab_step=0;c->grab_pause=0;c->grab_sync=0;c->grab_frames=0;c->player_rel=0;c->grab_turn_lock=0;c->grab_neutral=0;c->motion_sound_initialized=0;c->motion_audio_buffer=0;c->motion_audio_attempt=0;c->motion_sound_id=0;c->motion_sound_started=0;
+ c=FN(0x8043fea4,Cache*(*)(u32,u32,int))(sizeof(Cache),heap,32);if(!c)return furniture_proxy(0,base,w,h,kind,transfer_ghost);c->furniture=0;c->furniture_count=0;c->furniture_peak=0;for(int i=0;i<ROT_COUNT;i++)c->rotations[i].tile=0;c->a_held=0;c->grab_player=0;c->grab_tile=0;c->grab_anim=-1;c->grab_step=0;c->grab_pause=0;c->grab_sync=0;c->grab_frames=0;c->player_rel=0;c->grab_turn_lock=0;c->grab_neutral=0;c->motion_sound_initialized=c->transfer_sound_initialized=0;c->motion_audio_buffer=0;c->motion_audio_attempt=0;c->motion_sound_id=0;c->motion_sound_started=0;
  c->grab_commit=0;c->rest_contact_frames=0;c->rest_contact_x=-1;c->rest_contact_z=-1;c->rest_contact_q=-1;c->rest_phase=0;c->rest_player=0;c->rest_tile=0;c->rest_roll_tile=0;c->grab_root_progress=frame_float(0);c->music_extra_base=0;c->music_menu_tile=0;c->music_menu_active=0;c->music_close_guard=0;c->music_bgm_handle=0;
  for(int i=0;i<MUSIC_VOICES;i++){MusicVoice*v=c->voices+i;v->handle=0;v->id=0;v->slot=-1;v->retry=0;v->mix=frame_float(0);}
  c->tv_id=0;c->tv_program=0xffffffffu;c->tv_weather=0;c->tv_status=0;c->tv_file=0;c->tv_anim=0;c->tv_frames=0;c->tv_frame=0;c->tv_active=0;c->tv_started=0;c->tv_sound_tried=0;c->tv_sound[0]=0;c->tv_sound[1]=0;c->tv_audio_buffer=0;c->tv_audio_attempt=0;
@@ -236,7 +283,7 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
 #endif
  FN(0x803a448c,void(*)(void*,u32,int))(c->anim_allocator,WORD(heap,0x10),32);
 
- for(int i=0;i<STATE_COUNT;i++){c->anim_seen[i]=0;c->anim_frame[i]=0;c->anim_owner[i]=0;}
+ for(int i=0;i<STATE_COUNT;i++){c->anim_seen[i]=0;c->anim_frame[i]=0;c->anim_owner[i]=0;c->top_anim[i].item=0;c->top_anim[i].frame=0;c->top_anim[i].tick=0;}
  for(int i=0;i<HNW_MAX;i++)c->hnw[i].active=0;
  c->inst_live=c->box_live=0;c->rest_sound_pending=0;
  *cache=c;slot_diag(c);diag_heap(heap);}
@@ -251,16 +298,26 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
    if(!active_ids(c,field,ids,&n,entry))c->fg_manager=0;
   }
  }
- FN(native_export(28),void(*)(u32))(c->fg_manager);
+ /* The scheduler walks ground entries only. Re-entering it from a
+  * tabletop draw would register those entries against the child layer. */
+ if(!WORD(0x8080c110u,0))FN(native_export(28),void(*)(u32))(c->fg_manager);
  float *native_pos=(float*)((u8*)entry+0x14);
  int native_x=((int)native_pos[0])>>5,native_z=((int)native_pos[2])>>5;
  void *native_field=outdoor_field();
- u16 *native_tile=tile_at(native_field,native_x,native_z);
- int native_angle=native_tile?angle_for(c,native_tile):0;
+ u8*top=(u8*)WORD(0x8080c110u,0);
+ if(top){native_x=top[4]+top[6];native_z=top[5]+top[7];}
+ u16 *native_tile=top?0:tile_at(native_field,native_x,native_z);
+ int native_angle=top?(top[8]&3):native_tile&&*native_tile==(u16)id?angle_for(c,native_tile):0;
+ if(!top&&native_tile&&c->grab_tile==native_tile&&c->grab_step==1&&(c->grab_direction&1))
+  native_angle=c->turn_from;
+ /* table_draw already transformed the slot position. Compose the child's
+  * facing with only the parent's live rotation, never its translation. */
+ int top_turn=top&&c->grab_tile&&c->grab_step==1&&(c->grab_direction&1)&&
+              c->grab_x==top[4]&&c->grab_z==top[5];
  int sz=kind==12?0:footprint((u16)id),native_w,native_h;dimensions(sz,native_angle,&native_w,&native_h);
  /* Keep polling the shared model loader until it completes, even while
   * the native actor RELs or a reservation are unavailable. */
- if(scene==0&&!transfer_ghost)stream_prioritized(c,heap,native_field,entry);
+ if(scene==0&&!top&&!transfer_ghost)stream_prioritized(c,heap,native_field,entry);
  FurnitureSlot*warm=slot_find(c,item);
  if(warm)warm->last_used=c->anim_tick;
  int linked=native_ftr_link(c,scene);
@@ -270,26 +327,9 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
   /* The native model keeps its own animation controllers; feed the same
    * interpolated outdoor transform used by the established movement adapter. */
   float pose[3]={native_pos[0],native_pos[1],native_pos[2]};
-  float half=frame_float(16),zero=frame_float(0),co=frame_float(1),si=zero;
-  float cx=native_w==2?half:zero,cz=native_h==2?half:zero;
-  int yaw=native_angle<<14;
-  if(native_tile&&native_tile==c->grab_tile&&c->grab_step==1&&*native_tile==c->grab_id){
-   int d=c->grab_direction;float t=grab_visual_progress(c);
-   if(d==1||d==3){
-    quarter_turn(t,d,&co,&si);
-    yaw+=(int)(frame_float(16384)*t)*(d==1?-1:1);
-    if(native_w!=native_h){
-     int ox=(c->turn_pivot_x-c->grab_x)*32,oz=(c->turn_pivot_z-c->grab_z)*32;
-     float hx=frame_float(ox<0?-ox:ox),hz=frame_float(oz<0?-oz:oz);if(ox<0)hx=-hx;if(oz<0)hz=-hz;
-     float dx=cx-hx,dz=cz-hz;cx=hx+dx*co+dz*si;cz=hz+dz*co-dx*si;
-    }
-   }else{
-    float dist=frame_float(32)*t;if(d==2)dist=-dist;
-    if(c->grab_dx>0)cx+=dist;if(c->grab_dx<0)cx-=dist;
-    if(c->grab_dz>0)cz+=dist;if(c->grab_dz<0)cz-=dist;
-   }
-  }
-  pose[0]+=cx;pose[2]+=cz;
+  float half=frame_float(16),co=top_turn?c->turn_cos:frame_float(1),si=top_turn?c->turn_sin:frame_float(0);
+  int yaw=(native_angle<<14)+(top?(top_turn?c->turn_angle:0):table_motion(native_x,native_z,native_w,native_h,pose,&co,&si));
+
   /* Native setMtx translates a 2x1 model by +16 in its local X axis. */
   if(sz==1){
    float rx=co,rz=-si;
@@ -313,7 +353,7 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
   /* A valid priority scan owns new admissions. Only unlisted transient
    * visuals or a failed scan can fall back to the normal draw request. */
   if(scene==0&&(c->load_polls>=4||(!transfer_ghost&&id_index(c->priority_ids,c->priority_count,item)>=0)))return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
-  f=streaming_slot(c,item,heap,native_field,entry,scene==0);
+  f=streaming_slot(c,item,heap,native_field,top?0:entry,scene==0);
   if(!f)return furniture_proxy(c,base,native_w,native_h,kind,transfer_ghost);
  }
  Slot*s=&f->slot;
@@ -400,41 +440,31 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
  transfer_kind=FN(native_export(45),int(*)(void*,float*,u32))(entry,transfer,1);
  float *ep=(float*)((u8*)entry+0x14);
  void *field=outdoor_field();
- u16 *tile=tile_at(field,((int)ep[0])>>5,((int)ep[2])>>5);
+ u16 *tile=top?0:tile_at(field,((int)ep[0])>>5,((int)ep[2])>>5);
  if(scene==0&&tile&&*tile==(u16)id){
   int x=((int)ep[0])>>5,z=((int)ep[2])>>5;
   FurnitureState *st=state_find(x,z,*tile,0);
   /* A newly encountered gyroid starts switched on, including after a scene
    * load. Keep an existing instance's off state intact. */
   if(!st&&func==HNW_FUNC){st=state_find(x,z,*tile,1);if(st)st->angle|=8;}
-  if(st&&(st->angle&7)){Rotation *r=rotation_for(c,tile,1);if(r){r->angle=st->angle;int i=(int)(r-c->rotations);c->tv_coords[i][0]=x;c->tv_coords[i][1]=z;c->tv_y[i]=ep[1];}}
+  if(st&&(st->angle&7)){Rotation *r=rotation_for(c,tile,1);if(r){r->angle=(st->angle&~3u)|native_angle;int i=(int)(r-c->rotations);c->tv_coords[i][0]=x;c->tv_coords[i][1]=z;c->tv_y[i]=ep[1];}}
  }
- int angle=(tile && *tile==(u16)id)?angle_for(c,tile):0;
+ int angle=native_angle;
  if(transfer_ghost)angle=((u32*)transfer)[1]&3;
  int w,h;dimensions(sz,angle,&w,&h);
- float half=frame_float(16),one=frame_float(1),zero=frame_float(0);
- float cx=w==2?half:zero,cz=h==2?half:zero,co=one,si=zero;
- if(tile&&tile==c->grab_tile&&c->grab_step==1&&*tile==c->grab_id){
-  int d=c->grab_direction;float t=grab_visual_progress(c);
-  if(d==1||d==3){
-   int nw,nh;dimensions(sz,(angle+(d==1?3:1))&3,&nw,&nh);
-   quarter_turn(t,d,&co,&si);
-   if(w!=h){
-    float hx=frame_float((u32)(c->turn_pivot_x-c->grab_x)*32),hz=frame_float((u32)(c->turn_pivot_z-c->grab_z)*32);
-    float dx=cx-hx,dz=cz-hz;cx=hx+dx*co+dz*si;cz=hz+dz*co-dx*si;
-   }else{cx+=((nw==2?half:zero)-cx)*t;cz+=((nh==2?half:zero)-cz)*t;}
-  }else{
-   float dist=frame_float(32)*t;if(d==2)dist=-dist;
-   if(c->grab_dx>0)cx+=dist;if(c->grab_dx<0)cx-=dist;
-   if(c->grab_dz>0)cz+=dist;if(c->grab_dz<0)cz-=dist;
-  }
- }
+ float zero=frame_float(0),co=frame_float(1),si=zero,offset[3]={zero,zero,zero};
+ if(top_turn){co=c->turn_cos;si=c->turn_sin;}
+ else if(!top)table_motion(native_x,native_z,w,h,offset,&co,&si);
+ float cx=offset[0],cz=offset[2];
  for(int i=0;i<12;i+=4){float x=base[i],z=base[i+2],rx,rz;root[i+1]=base[i+1];root[i+3]=base[i+3]+cx*x+cz*z;
   if(angle==1){rx=-z;rz=x;}else if(angle==2){rx=-x;rz=-z;}else if(angle==3){rx=z;rz=-x;}else{rx=x;rz=z;}
   root[i]=rx*co-rz*si;root[i+2]=rz*co+rx*si;
  }
  if(transfer_kind)for(int row=0;row<12;row+=4)for(int col=0;col<3;col++)root[row+col]*=transfer[0];
- void*chr=native_kind?0:furniture_chr(c,s,heap,model,tile&&*tile==(u16)id?tile:0,((int)ep[0])>>5,((int)ep[2])>>5);
+ /* Resident actors return above. A stereo awaiting admission must still
+  * advance its CHR0 loop while its song is selected. */
+ void*chr=native_kind&&func!=0x1f&&func!=0x20?0:
+  furniture_chr(c,s,heap,model,tile&&*tile==(u16)id?tile:0,native_x,native_z,(TableItem*)top);
  FN(0x80249e4c,void(*)(void*,u32*,void*,const void*,u32*,void*,void*,u32))(world,attr,node,root,&model,chr,0,0);
  FN(0x8024a410,void(*)(void*,u32*,u32*,void*))(world,attr,&model,0);
  u32 ident[12]; FN(0x8039058c,void(*)(void*))(ident);
@@ -450,7 +480,7 @@ int draw_furniture(Cache **cache,u32 id,const float *base,u32 heap,void *entry,u
   screen=f->draw_screen;
   if(screen){
    Rotation *r=(tile&&*tile==(u16)id)?rotation_for(c,tile,0):0;
-   int on=r&&(r->angle&4);
+   int on=top?(top[9]&4)!=0:r&&(r->angle&4);
    lamp=tv_lamp_begin(screen,on,lamp_saved);
    for(int i=0;i<9;i++)saved[i]=WORD(screen,0x40+i*4);
    for(int i=0;i<4;i++)tlut[i]=WORD(screen,0x144+i*4);

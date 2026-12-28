@@ -87,20 +87,21 @@ static unsigned bridge_rotation_cell_free(unsigned x,unsigned z){
 static int bridge_rotation_allocate(void){
  if(BRIDGE->native_items)return 1;
  unsigned heap=BWORD(0x8074e888,0);if(!heap)return 0;
- unsigned bytes=CELLS*2,total=BCALL(0x80440230,unsigned(*)(unsigned))(heap);
+ unsigned bytes=CELLS*2+sizeof(TableLayer),total=BCALL(0x80440230,unsigned(*)(unsigned))(heap);
  unsigned largest=BCALL(0x80440238,unsigned(*)(unsigned,int))(heap,32);
  if(!furniture_memory_safe(total,largest,bytes+64))return 0;
  unsigned buffer=BCALL(0x804401a8,unsigned(*)(unsigned,unsigned,int))(heap,bytes,32);if(!buffer)return 0;
  BCALL(0x8000443c,void*(*)(void*,int,unsigned))((void*)buffer,0,bytes);
- BRIDGE->native_items=buffer;BRIDGE->native_item_heap=heap;return 1;
+ BWORD(0x8080c124u,0)=1;BRIDGE->native_items=buffer;BRIDGE->native_item_heap=heap;return 1;
 }
 unsigned native_bridge_rotation_get(unsigned item,unsigned x,unsigned z){
+ if(!CITY_ACTIVE&&TABLE_NET->role==2)return table_net_rotation(item,x,z);
  int index=rotation_index(x,z);if(index<0||!ACTIVE_ITEMS)return 0;
  unsigned stored=((unsigned short*)ACTIVE_ITEMS)[index];
  return stored&&(stored&0xfffc)==(item&0xfffc)?stored:0;
 }
 unsigned native_bridge_rotation_tile(unsigned tile,unsigned fallback){
- if(!ACTIVE_ITEMS||!tile)return fallback;
+ if(!tile||(!ACTIVE_ITEMS&&TABLE_NET->role!=2))return fallback;
  unsigned field=BCALL(0x80190c44,unsigned(*)(unsigned))(CITY_ACTIVE?0:1);if(!field)return fallback;
  unsigned blocks=BWORD(field,4),width=BWORD(field,8),height=BWORD(field,12);
  if(!blocks||!width||!height||width>32||height>32)return fallback;
@@ -113,6 +114,7 @@ unsigned native_bridge_rotation_tile(unsigned tile,unsigned fallback){
    unsigned cell=(tile-items)/2;
    int index=rotation_index(bx*16+cell%16,bz*16+cell/16);
    if(index<0)return fallback;
+   if(!CITY_ACTIVE&&TABLE_NET->role==2)return table_net_rotation(BHALF(tile,0),bx*16+cell%16,bz*16+cell/16)&3;
    unsigned item=((unsigned short*)ACTIVE_ITEMS)[index];
    return item&&(item&0xfffc)==(BHALF(tile,0)&0xfffc)?item&3:fallback;
   }
@@ -122,6 +124,7 @@ unsigned native_bridge_rotation_tile(unsigned tile,unsigned fallback){
 unsigned native_bridge_rotation_plan(unsigned item,unsigned x,unsigned z){
  /* Stage a new rotation until the vanilla placement task actually commits. */
  if(rotation_index(x,z)<0||!bridge_rotation_allocate())return 0;
+ transfer_sound_install();
  PlacementPlan*p=(PlacementPlan*)BRIDGE->placement_plans;
  for(;p;p=p->next)if(p->x==x&&p->z==z){p->item=item;p->tick=BRIDGE->ticks;return 1;}
  unsigned heap=BRIDGE->native_item_heap,total=BCALL(0x80440230,unsigned(*)(unsigned))(heap);
@@ -131,24 +134,41 @@ unsigned native_bridge_rotation_plan(unsigned item,unsigned x,unsigned z){
  p->heap=heap;p->item=item;p->x=x;p->z=z;p->tick=BRIDGE->ticks;
  p->next=(PlacementPlan*)BRIDGE->placement_plans;BRIDGE->placement_plans=(unsigned)p;return 1;
 }
-static void bridge_rotation_commit(unsigned item,unsigned x,unsigned z){
+static unsigned bridge_take_plan(unsigned item,unsigned x,unsigned z){
  PlacementPlan**link=(PlacementPlan**)&BRIDGE->placement_plans;
  while(*link){PlacementPlan*p=*link;
   if(p->x==x&&p->z==z&&(p->item&0xfffc)==(item&0xfffc)){
-   int index=rotation_index(x,z);if(index>=0&&ACTIVE_ITEMS)((unsigned short*)ACTIVE_ITEMS)[index]=p->item;
-   *link=p->next;BCALL(0x80440220,void(*)(unsigned,void*))(p->heap,p);return;
+   unsigned result=p->item;
+   *link=p->next;BCALL(0x80440220,void(*)(unsigned,void*))(p->heap,p);return result;
   }link=&p->next;
  }
+ return 0;
+}
+static void bridge_rotation_commit(unsigned item,unsigned x,unsigned z){
+ unsigned planned=bridge_take_plan(item,x,z);
+ int index=rotation_index(x,z);
+ if(planned&&index>=0&&ACTIVE_ITEMS)((unsigned short*)ACTIVE_ITEMS)[index]=planned;
 }
 static void bridge_rotation_remove(unsigned item,unsigned x,unsigned z){
  int index=rotation_index(x,z);
  if(index>=0&&native_bridge_rotation_get(item,x,z))((unsigned short*)ACTIVE_ITEMS)[index]=0;
 }
+static int moved_entry(unsigned item,unsigned x,unsigned z){
+ LastMove*m=LAST_MOVE;
+ return m->item==item&&m->x==x&&m->z==z&&BRIDGE->ticks-m->tick<=1&&
+        !native_bridge_rotation_get(item,x,z)&&native_bridge_rotation_get(item,m->nx,m->nz);
+}
 static void bridge_rotation_move(unsigned x,unsigned z,unsigned nx,unsigned nz,unsigned rotation){
  /* Move the canonical ID with its anchor when native push/pull commits. */
  int from=rotation_index(x,z),to=rotation_index(nx,nz);if(from<0||to<0||!ACTIVE_ITEMS)return;
  unsigned short*items=(unsigned short*)ACTIVE_ITEMS;unsigned item=items[from];
- if(item){items[from]=0;items[to]=(item&0xfffc)|(rotation&3);}
+ if(item){
+  if(from!=to){
+   LastMove*m=LAST_MOVE;m->tick=BRIDGE->ticks;m->item=item|3;
+   m->x=x;m->z=z;m->nx=nx;m->nz=nz;
+  }
+  table_move(x,z,nx,nz,item,rotation);items[from]=0;items[to]=(item&0xfffc)|(rotation&3);
+ }
 }
 static void bridge_rotation_tick(void){
  PlacementPlan**link=(PlacementPlan**)&BRIDGE->placement_plans;
@@ -163,9 +183,17 @@ static void bridge_rotation_clear(void){
  if(BRIDGE->native_items)BCALL(0x80440220,void(*)(unsigned,unsigned))(BRIDGE->native_item_heap,BRIDGE->native_items);
  BRIDGE->native_items=BRIDGE->native_item_heap=BRIDGE->native_item_land=0;
 }
-static int bridge_rotation_restore(const Bank*bank){
+static TableLayer *town_tops(void){
+ return BRIDGE->native_items?(TableLayer*)(BRIDGE->native_items+CELLS*2):0;
+}
+static int bridge_rotation_restore(const Bank*bank,const TableLayer*tops){
  if(!bridge_rotation_allocate())return 0;
  unsigned short*items=(unsigned short*)BRIDGE->native_items;
  for(unsigned i=0;i<CELLS;i++)items[i]=bank_native_item(bank,i);
+ COPY(town_tops(),tops,sizeof(*tops));
+ for(unsigned i=0;i<128;i++){
+  TableItem*t=town_tops()->slots+i;t->angle=tagged(t->item)?t->angle&3:0;
+ }
+ BWORD(0x8080c124u,0)=1;
  BRIDGE->native_item_land=bank->land;return 1;
 }

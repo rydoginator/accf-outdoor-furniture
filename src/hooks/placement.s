@@ -3,6 +3,35 @@
 .include "shared.inc"
 /* Leave non-placement callers on the original path after checking the call site. */
 start:
+ cmpwi 6,1
+ bne ground
+ mflr 7
+ stwu 1,-48(1)
+ stw 7,52(1)
+ stmw 29,36(1)
+ mr 29,3
+ mr 30,4
+ mr 31,5
+ lis 12,0x8080
+ ori 12,12,0x0240
+ method 284
+ bctrl
+ lwz 7,52(1)
+ mtlr 7
+ cmpwi 3,0
+ bne upper_done
+ mr 3,29
+ mr 4,30
+ mr 5,31
+ li 6,1
+upper_done:
+ lmw 29,36(1)
+ addi 1,1,48
+ bne upper_return
+ b vanilla
+upper_return:
+ blr
+ground:
  # Native ad14 caller signature. Do not intercept helper's own lookups.
  mflr 11
  lwz 12,0(11)

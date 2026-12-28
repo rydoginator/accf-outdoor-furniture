@@ -2,7 +2,7 @@
  * and the contacted side. daFtrChest_c and daFtrTv(F)_c also require
  * SIDE_FRONT in their switch handlers. Outdoor tiles have no indoor
  * hold-list entry, so supply its side using the original REL getDir. */
-static int furniture_tap_allowed(Cache*c,u16*tile){
+static int furniture_tap_allowed(Cache*c,u16*tile,int facing){
  u8*b=furniture_bitm(*tile);if(!b)return 1;
  unsigned f=b[0x171];
  if(!(b[0x188]&4u)&&!(f>=0x16&&f<=0x1a)&&f!=0x21&&f!=0x22)return 1;
@@ -10,7 +10,7 @@ static int furniture_tap_allowed(Cache*c,u16*tile){
  if(!manager||WORD(manager,0x2444)!=0xa0830000u||WORD(manager,0x2448)!=0x2804e000u)return 0;
  /* daFTR_c::onHit: side = getDir(wallAngle - mAngle.y), where
   * wallAngle is opposite the player's push angle. */
- u16 angle=(u16)(c->grab_yaw+0x8000u-(angle_for(c,tile)<<14));
+ u16 angle=(u16)(c->grab_yaw+0x8000u-(facing<<14));
  return FN(manager+0x2444,int(*)(const u16*))(&angle)==0;
 }
 /* Native executeFtrGrab uses the one-shot KAGU_HOLD1 clip to distinguish
@@ -39,7 +39,37 @@ static void grab_contact_align(Cache*c,void*p,u32 base){
  ((void(*)(float*,const float*,float))fn)(pos,target,frame_float(1)/frame_float(2));
  if(c->grab_dx)c->grab_hold_z=pos[2];else c->grab_hold_x=pos[0];
 }
-int rotate_furniture(Cache **cp,void *player,u32 relbase){
+/* A tap targets the contacted unit. A sustained grab still owns the base. */
+static __attribute__((noinline)) int tabletop_tap(Cache*c,void*player,float*pp,u32 base){
+ int x=((int)c->grab_start_x>>5)+c->grab_dx,z=((int)c->grab_start_z>>5)+c->grab_dz;
+ TableItem*t=top_at(x,z);
+ if(!t||t->x!=c->grab_x||t->z!=c->grab_z)return 0;
+ if(((TableSession*)0x8080c480u)->role==2||footprint(t->item)<0||!furniture_tap_allowed(c,&t->item,t->angle)){
+  grab_release(c,player,base);return 1;
+ }
+ if(is_music_player(t->item)){
+  grab_release(c,player,base);
+  c->menu_lock_x=pp[0];c->menu_lock_z=pp[2];c->menu_lock_yaw=*(u16*)((u8*)player+0x7e);
+  music_open(c,&t->item,x,z,0);return 1;
+ }
+ if(is_tv(c,t->item)){
+  t->flags^=4;
+  furniture_sound(c,t->item,(t->flags&4)!=0);
+  if(grab_tap_pose(c,player,base)){c->grab_step=4;c->grab_elapsed=0;}
+  else grab_release(c,player,base);
+  return 1;
+ }
+ if(FN(native_export(18),int(*)(int,int,int,int,int))(t->x,t->z,1,x,z)){
+  if(grab_tap_pose(c,player,base)){c->grab_step=4;c->grab_elapsed=0;c->grab_moved=2;return 1;}
+  FN(native_export(18),int(*)(int,int,int,int,int))(t->x,t->z,0,x,z);
+ }else special_tap(c,t->item,x,z,pp[1]);
+ grab_release(c,player,base);return 1;
+}
+static int tap_target(Cache*c,int query){
+ return FN(native_export(18),int(*)(int,int,int,int,int))(c->grab_x,c->grab_z,query,
+   ((int)c->grab_start_x>>5)+c->grab_dx,((int)c->grab_start_z>>5)+c->grab_dz);
+}
+__attribute__((section(".extra"))) int rotate_furniture(Cache **cp,void *player,u32 relbase){
  Cache*c=*cp;if(!c||!town()||relbase!=c->player_rel)return 0;
  if(WORD(player,0x2240)!=FN(0x800dcf58,u32(*)(void))())return 0;
  if((c->rest_phase==NATIVE_BED_ACTIVE||c->rest_phase==NATIVE_CHAIR_ACTIVE)&&c->rest_player==player){
@@ -71,7 +101,7 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
    if(c->grab_moved==3 || c->grab_elapsed>=180 ||
       (c->grab_moved!=2&&c->grab_moved!=4&&(frame>=frame_float(5)||stopped))){grab_release(c,player,relbase);c->a_held=1;}
    else if(c->grab_moved==2&&(frame>=frame_float(5)||stopped)){
-    FN(native_export(18),int(*)(int,int,int))(c->grab_x,c->grab_z,0);c->grab_moved=3;
+    tap_target(c,0);c->grab_moved=3;
    }
    return 1;
   }
@@ -89,8 +119,9 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
    if(pressed&&c->grab_frames<GRAB_CLIP_END)return 1;
   }
   if(!pressed&&!c->grab_step){
+   if(c->grab_frames<GRAB_CLIP_END&&!c->grab_moved&&tabletop_tap(c,player,pp,relbase))return 1;
    /* Native startHold filters activation, not the ability to grab/move. */
-   if(c->grab_frames<GRAB_CLIP_END&&!c->grab_moved&&!furniture_tap_allowed(c,tile)){
+   if(c->grab_frames<GRAB_CLIP_END&&!c->grab_moved&&!furniture_tap_allowed(c,tile,angle_for(c,tile))){
     grab_release(c,player,relbase);return 1;
    }
    /* Native chairs/beds enter on a short tap (switch-changing), or on
@@ -111,11 +142,11 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
     c->menu_lock_x=pp[0];c->menu_lock_z=pp[2];c->menu_lock_yaw=*(u16*)((u8*)player+0x7e);
     storage_begin(c,player,relbase,tile,x,z);return 1;
    }
-   if(c->grab_frames<GRAB_CLIP_END&&!c->grab_moved&&FN(native_export(18),int(*)(int,int,int))(c->grab_x,c->grab_z,1)){
+   if(c->grab_frames<GRAB_CLIP_END&&!c->grab_moved&&tap_target(c,1)){
     /* Native executeFtrGrab uses KAGU_HOLD1 and commits a short tap at frame 5.
      * Keep the player locked until this one-shot actually finishes. */
     if(grab_tap_pose(c,player,relbase)){c->grab_step=4;c->grab_elapsed=0;c->grab_moved=2;return 1;}
-    FN(native_export(18),int(*)(int,int,int))(c->grab_x,c->grab_z,0);
+    tap_target(c,0);
     grab_release(c,player,relbase);return 1;
    }
    if(c->grab_frames<GRAB_CLIP_END&&!c->grab_moved&&furniture_function(*tile)==HNW_FUNC){
@@ -166,6 +197,9 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
   /* Use the logical hold position for destination checks, not the rendered root. */
  px=((int)c->grab_hold_x)>>5;pz=((int)c->grab_hold_z)>>5;
  int dir=pressed?FN(relbase+0x2cf14,int(*)(void*))(player):4;
+  /* The native town task does not replicate a custom grid move. Keep
+   * occupied supports fixed while the session owns the foreground. */
+  if(!c->grab_step&&dir<4&&((TableSession*)0x8080c480u)->role&&FN(native_export(68),int(*)(int,int))(c->grab_x,c->grab_z))dir=4;
   if(dir>=4)c->grab_blocked=0;
  if(c->grab_step==3){ /* Blocked preparation: no field or position changes. */
   if(++c->grab_elapsed==11)FN(0x8000f828,void(*)(int))(0x173f);
@@ -177,7 +211,13 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
    ++c->grab_elapsed;
    if(c->grab_elapsed>=11){
     int d=c->grab_pending_dir;
-    if(grab_animate(c,player,relbase,d==0?43:41,1)){c->grab_step=1;c->grab_elapsed=0;c->grab_root_progress=frame_float(0);motion_start(c,pp[1],d);}
+    if(grab_animate(c,player,relbase,d==0?43:41,1)){
+     /* fanm_c::isStop compares the live frame with mFrameMax - 1.
+      * Use the selected push/pull clip length when it is available. */
+     float frames=*(float*)((u8*)player+0x3c4+0x28);
+     if(frames>=frame_float(8)&&frames<=frame_float(240))c->grab_duration=(int)frames-1;
+     c->grab_step=1;c->grab_elapsed=0;c->grab_root_progress=frame_float(0);motion_start(c,pp[1],d);
+    }
     else {c->grab_step=0;grab_animate(c,player,relbase,39,0);}
    }
    return 1;
@@ -191,13 +231,24 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
    int anim_busy=0;
    if(WORD(player,0x2220)==(u32)c->grab_anim && mem(WORD(player,0x3c8)))
     anim_busy=!FN(0x802b0a08,int(*)(void*))((u8*)player+0x3c4);
-   if(translation){
+   if(!translation){
+    advance_turn(c);
+    /* The forward branch only changes fanm playback mode. The reverse
+     * branch enters indoor HOLD, so finish it through the outdoor adapter. */
+    if(WORD(player,0x2220)==(u32)c->grab_anim&&mem(WORD(player,0x3c8))&&
+       *((u8*)player+0x3f8)==1&&!anim_busy&&WORD(relbase,0xc90c)==0x9421fff0u&&
+       WORD(relbase,0xc934)==0x881f03f8u&&WORD(relbase,0xca74)==0x981f03f8u){
+     FN(relbase+0xc90c,void(*)(void*))(player);anim_busy=1;
+    }
+   }else{
     float *root=(float*)((u8*)player+0x60c);
-    c->grab_root_progress=root_progress(root[0],root[2],c->grab_start_x,c->grab_start_z,c->grab_end_x,c->grab_end_z,c->grab_root_progress);
+    float last=c->grab_root_progress;
+    float observed=root_progress(root[0],root[2],c->grab_start_x,c->grab_start_z,c->grab_end_x,c->grab_end_z,last);
+    c->grab_root_progress=translation_progress(observed,last,c->grab_elapsed,c->grab_duration);
    }
    motion_update(c,pp[1]);
-   if(translation||c->grab_elapsed>=c->grab_duration){
-    if(translation?(!anim_busy||c->grab_elapsed>=240):step_finished(c->grab_elapsed,c->grab_duration,anim_busy,motion_busy(c))){
+   if(c->grab_elapsed>=c->grab_duration){
+    if(step_finished(c->grab_elapsed,c->grab_duration,anim_busy,0)){
      int d=c->grab_direction;
      if(d==0||d==2){
       int dx=c->grab_dx,dz=c->grab_dz;if(d==2){dx=-dx;dz=-dz;}
@@ -205,7 +256,7 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
       int ok=p&&(*p==0xfff1||p==tile)&&move_grab(c,field,dx,dz,tx,tz);
       set_grab_pos(c,player,frame_float(ok?1:0));c->grab_commit=1;if(ok)c->grab_moved=1;
      }else if(commit_turn(c,field,d,px,pz)){c->grab_moved=1;}
-     motion_stop(c);c->grab_step=0;c->grab_pause=12;
+     if(translation)motion_stop(c);c->grab_step=0;c->grab_pause=translation?12:0;
      /* Drop the translated one-shot pose without a long blend at commit. */
      if(!(d&1)&&FN(0x800b63ec,u32(*)(int))(39)){
       FN(relbase+0x24668,int(*)(void*,int,int,int,float,float,float,float))(player,39,0,0,frame_float(0),frame_float(0),frame_float(1),frame_float(16));c->grab_anim=39;
@@ -230,8 +281,12 @@ int rotate_furniture(Cache **cp,void *player,u32 relbase){
    }else ok=can_rotate_grab(c,field,dir,px,pz);
    int anim=dir==0?42:dir==2?40:dir==1?45:44;
    if(ok&&grab_animate(c,player,relbase,anim,1)){
-    c->grab_direction=dir;c->grab_pending_dir=dir;c->grab_step=(dir&1)?1:2;c->grab_elapsed=0;c->grab_duration=(dir&1)?30:48;
-    if(c->grab_step==1)motion_start(c,pp[1],dir);
+    c->grab_direction=dir;c->grab_pending_dir=dir;c->grab_step=(dir&1)?1:2;c->grab_elapsed=0;c->grab_duration=48;
+    if(c->grab_step==1){
+     begin_turn(c);advance_turn(c);motion_start(c,pp[1],dir);
+    }
+   }else if(!ok&&(dir&1)){
+    FN(0x8000f828,void(*)(int))(0x173f);
    }else if(!ok){
     /* A blocked action plays its native preparation pose once, never moves a tile. */
     if(!c->grab_blocked){c->grab_blocked=1;if(grab_animate(c,player,relbase,anim,1)){c->grab_step=3;c->grab_elapsed=0;}}

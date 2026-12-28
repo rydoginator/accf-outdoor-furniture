@@ -39,7 +39,7 @@ def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='reade
     """Compile hooks, link the position-independent overlay, and pack hook records."""
     layout = layout or profile("RUUE01")
     pointer_debug = os.environ.get("OF_POINTER_DEBUG") == "1"
-    out=bytearray(); block_address=overlay_base(layout) if layout else PAYLOAD_BASE; exports=[]
+    extras=bytearray(); out=bytearray(); block_address=overlay_base(layout) if layout else PAYLOAD_BASE; exports=[]
     with tempfile.TemporaryDirectory() as d:
         from regional_build import prepare_sources
         inputs = Path(d) / "inputs"
@@ -58,7 +58,13 @@ def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='reade
                 # Raw relocated payload must not reference absolute linker data.
                 relocs=subprocess.check_output([readelf,'-r',str(helper)],text=True)
                 if 'R_PPC_ADDR' in relocs or 'R_PPC_UADDR' in relocs or 'R_PPC_SDA' in relocs: raise ValueError('Non-position-independent model relocation: '+relocs)
-                subprocess.run([linker,'-m','elf32ppc','-e','start','-T',str(inputs/'link.ld'),str(obj),str(helper),'-o',str(linked)],check=True)
+                # Fit cold functions in the existing gap before the native call table.
+                extra_base = (0x8076c200 if name == 'save_town' else 0x8076e300) + layout.get('private_shift', 0)
+                subprocess.run([linker,f'--defsym=main_base={block_address}',f'--defsym=extra_base={extra_base}','-m','elf32ppc','-e','start','-T',str(inputs/'link.ld'),str(obj),str(helper),'-o',str(linked)],check=True)
+                subprocess.run([objcopy,'-O','binary','--only-section=.extra',str(linked),str(raw)],check=True)
+                extra=raw.read_bytes()
+                if extra:
+                    extras+=struct.pack('>III',0xffffffff,extra_base,len(extra))+extra
                 obj=linked
             subprocess.run([objcopy,'-O','binary','--only-section=.text',str(obj),str(raw)],check=True)
             b=raw.read_bytes()
@@ -82,7 +88,7 @@ def build(clang='clang', objcopy='llvm-objcopy', linker='ld.lld', readelf='reade
             if len(b)%8:b=b[:-4]+bytes.fromhex('60000000')+b[-4:]
             out+=struct.pack('>III',addr,layout["words"][name] if layout else _,len(b))+b
             block_address+=len(b)
-    out+=bytes(12)
+    out+=extras+bytes(12)
     (ROOT/'hooks.bin').write_bytes(out)
     (ROOT/'payload.target').write_text(digest_id(layout) + ' ' + hashlib.sha256(out).hexdigest())
 if __name__=='__main__':

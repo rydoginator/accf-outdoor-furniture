@@ -24,6 +24,9 @@ cache:
  .long native_pickup_stub-start
  .long native_pickup_original-start
  .long native_bubble_stub-start
+ .long table_motion-start
+ .long table_budget-start
+ .long transfer_audio_ready-start
 entry:
  # Only Draw1Mat1Shp called by the outdoor field entry renderer.
  mflr 11
@@ -72,6 +75,19 @@ entry:
 1: mflr 3
  addi 3,3,cache-1b
  bl draw_furniture
+ cmpwi 3,0
+ beq no_table
+ mr 3,30
+ mr 4,25
+ lwz 5,84(1)
+ lis 12,0x8080
+ ori 12,12,0x0240
+ lwz 0,292(12)
+ add 0,0,12
+ mtctr 0
+ bctrl
+ li 3,1
+no_table:
  cmpwi 3,0
  lwz 0,84(1)
  mtlr 0

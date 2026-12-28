@@ -10,6 +10,14 @@
 #define BHALF(p,n) (*(unsigned short *)((unsigned)(p)+(n)))
 #define BBYTE(p,n) (*(unsigned char *)((unsigned)(p)+(n)))
 #define BCALL(a,t) ((t)(OF_NATIVE(a)))
+#define TABLE_NET ((TableSession*)0x8080c480u)
+static void table_net_tick(void);
+static unsigned table_net_rotation(unsigned,unsigned,unsigned);
+#define TOP_CURRENT (*(TableItem**)0x8080c110u)
+/* A foreground draw list can outlive the move that changed its anchor.
+ * This slot ends before the occupancy map at c140. */
+typedef struct {unsigned tick,item;unsigned char x,z,nx,nz;} LastMove;
+#define LAST_MOVE ((LastMove*)0x8080c128u)
 #define BRIDGE_CODE 0x80800240u
 #define BRIDGE_TRAMPOLINES 0x8080d000u
 typedef struct {
@@ -85,8 +93,14 @@ unsigned native_bridge_rotation_get(unsigned,unsigned,unsigned);
 static void bridge_rotation_commit(unsigned,unsigned,unsigned);
 static void bridge_rotation_remove(unsigned,unsigned,unsigned);
 static void bridge_rotation_tick(void);
+static void table_move(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
+static void table_install(void);
+static TableItem *table_at(unsigned,unsigned);
 static void bridge_rotation_move(unsigned,unsigned,unsigned,unsigned,unsigned);
+static int moved_entry(unsigned,unsigned,unsigned);
 static void bridge_transfer_tick(void);
+static void transfer_sound_install(void);
+float table_height(unsigned,unsigned);
 static void bridge_transfer_clear(void);
 static int bridge_transfer_pin(NativeInstance *);
 static int bridge_transfer_item_pin(unsigned);
@@ -204,6 +218,7 @@ static int bridge_is_stereo(NativeInstance*p) {
     unsigned func=p->audio_profile>>24;return func==0x1f||func==0x20;
 }
 static int bridge_stereo_on(NativeInstance*p) {
+    if(p->layer){TableItem*t=table_at(p->x,p->z);return t&&t->song!=EMPTY_ITEM&&(t->flags>>1);}
     SideState *states=(SideState *)LIVE_STATES;
     if(p->state_hint&&p->state_hint<=128){
         SideState*s=states+p->state_hint-1;
@@ -385,7 +400,7 @@ unsigned bridge_bank_release(unsigned,unsigned,unsigned,unsigned,unsigned,unsign
 unsigned native_bridge_consider(unsigned item,unsigned x,unsigned z,unsigned rotation,unsigned pos,unsigned extent) {
     /* Attach one actor to a full-world placement record; repeated draws reuse it. */
     if(!bridge_outdoors()) return 0;
-    NativeInstance *p=bridge_find(1,x,z,0);
+    NativeInstance *p=bridge_find(1,x,z,TOP_CURRENT!=0);
     /* An already registered actor does not need BITM or gyroid sequence
      * metadata resolved for each foreground draw. Keep native liveness checks. */
     if(p&&p->item==item&&p->actor&&BRIDGE->installed&&BRIDGE->manager_id&&
@@ -422,12 +437,13 @@ unsigned native_bridge_consider(unsigned item,unsigned x,unsigned z,unsigned rot
         p=BCALL(0x804401a8,void *(*)(void *,unsigned,int))(heap,sizeof(*p),4);
         if(!p) return 1;
         BCALL(0x8000443c,void *(*)(void *,int,unsigned))(p,0,sizeof(*p));
-        p->identity=++BRIDGE->registry.next_identity;p->field=1;p->item=item;
+        p->layer=TOP_CURRENT!=0;p->identity=++BRIDGE->registry.next_identity;p->field=1;p->item=item;
         p->x=x;p->z=z;p->rotation=rotation;p->width=extent>>16;p->depth=extent&0xffff;
         p->switch_state=!(bitm[0x188]&1);p->audio_profile=bridge_audio_profile(func,bitm,item);
         p->next=BRIDGE->registry.instances;BRIDGE->registry.instances=p;
     }
-    if(p->lifecycle<NATIVE_RESERVED) {
+    if(TOP_CURRENT)p->switch_state=TOP_CURRENT->flags&1;
+    else if(p->lifecycle<NATIVE_RESERVED) {
         SideState *states=(SideState *)LIVE_STATES;
         for(unsigned i=0;i<128;++i)
             if(states[i].id==item&&states[i].x==x&&states[i].z==z) {p->switch_state=(states[i].angle>>3)&1;break;}
@@ -437,7 +453,7 @@ unsigned native_bridge_consider(unsigned item,unsigned x,unsigned z,unsigned rot
     /* Ranking still chooses the same actors. Admit prepared candidates over
      * subsequent foreground frames instead of constructing the whole batch
      * during one streaming scan. Pinned actors retain the existing priority. */
-    if(!BRIDGE->streaming&&!p->actor&&!p->pinned&&
+    if(!TOP_CURRENT&&!BRIDGE->streaming&&!p->actor&&!p->pinned&&
        !(p->requested_until&&(int)(p->requested_until-BRIDGE->ticks)>0))return 1;
     if(p->actor_id&&bridge_live(p->actor_id)!=p->actor)
         native_retired(&BRIDGE->registry,p,p->generation);
@@ -450,7 +466,7 @@ unsigned native_bridge_consider(unsigned item,unsigned x,unsigned z,unsigned rot
     if(BRIDGE->admission_count>=4|| (p->attempt_tick&&(int)(BRIDGE->ticks-p->attempt_tick)<0))return 1;
     ++BRIDGE->admission_count;p->attempt_tick=BRIDGE->ticks+16;
     if(!bridge_audio_prepare(p->audio_profile))return 1;
-    if(bridge_scene()==0 && !p->actor && !(bitm[0x188]&2)) {
+    if(!p->layer&&bridge_scene()==0 && !p->actor && !(bitm[0x188]&2)) {
         unsigned player=BCALL(0x800fbc7c,unsigned (*)(unsigned))(4);
         float *position=(float *)pos;
         if(player) {
@@ -497,9 +513,22 @@ unsigned native_bridge_display_file(unsigned heap){
  if(!BCALL(BRIDGE->manager_text+0x2ac,unsigned (*)(unsigned,const void*))(loader,(const void*)name))return 0;
  return BCALL(BRIDGE->manager_text+0x204,unsigned (*)(unsigned,const void*,unsigned))(loader,(const void*)name,heap);
 }
+static unsigned short *bridge_tile(unsigned field,NativeInstance*p){
+ if(p->layer){
+  TableItem*t=table_at(p->x,p->z);
+  if(!t)p->field=0;
+  return t?&t->item:0;
+ }
+ return field?BCALL(0x8008c850,unsigned short *(*)(unsigned,int,int,int))(field,p->x,p->z,0):0;
+}
 unsigned native_bridge_tick(void) {
     /* Finish lifecycle transitions and retry pending placements each frame. */
     ++BRIDGE->ticks;
+    table_net_tick();
+    if(bridge_scene()==0){
+        if((BRIDGE->ticks&15)==1)transfer_sound_install();
+        table_install();
+    }
     bridge_rotation_tick();
     bridge_transfer_tick();
     unsigned talk_actor=BCALL(0x8018f470,unsigned (*)(void))();
@@ -511,7 +540,7 @@ unsigned native_bridge_tick(void) {
         if(p->actor && p->actor==talk_actor)p->pinned=1;
         if(!native_recently_visible(p,BRIDGE->ticks))p->model_ready=0;
         if(!p->actor_id) {
-            unsigned short *tile=field?BCALL(0x8008c850,unsigned short *(*)(unsigned,int,int,int))(field,p->x,p->z,0):0;
+            unsigned short *tile=bridge_tile(field,p);
             if(tile && *tile!=p->item) p->field=0;
             /* A manager that is still creating can reserve a slot before
              * there is an actor or heap. Release it if eligibility changes. */
@@ -534,10 +563,14 @@ unsigned native_bridge_tick(void) {
             }
             p->requested_until=p->requested_switch=0;
         }
-        unsigned short *tile=field?BCALL(0x8008c850,unsigned short *(*)(unsigned,int,int,int))(field,p->x,p->z,0):0;
+        unsigned short *tile=bridge_tile(field,p);
         int removed=!p->field || (tile && *tile!=p->item);
         if(removed&&!p->pinned)p->field=0;
-        if(!removed && (BWORD(actor,0x3b4)&8)&&!bridge_is_stereo(p)) {
+        if(p->layer){
+            TableItem*t=table_at(p->x,p->z);
+            if(!t)removed=1;
+            else if(TABLE_NET->role!=2&&!removed&&p->lifecycle==NATIVE_ACTIVE)t->flags=(t->flags&~1u)|(BBYTE(actor,0x409)!=0);
+        }else if(!removed && (BWORD(actor,0x3b4)&8)&&!bridge_is_stereo(p)) {
             SideState *states=(SideState *)LIVE_STATES,*state=0,*empty=0;
             if(p->state_hint&&p->state_hint<=128){
                 SideState *hint=states+p->state_hint-1;
@@ -570,8 +603,9 @@ unsigned native_bridge_tick(void) {
     return BRIDGE->registry.reserved;
 }
 unsigned bridge_request_switch(unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);
-unsigned native_bridge_tap(unsigned x,unsigned z,unsigned query) {
-    NativeInstance *p=bridge_find(1,x,z,0);
+__attribute__((section(".extra"))) unsigned native_bridge_tap(unsigned x,unsigned z,unsigned query,unsigned tx,unsigned tz) {
+    TableItem*t=table_at(tx,tz);
+    NativeInstance *p=t&&t->x==x&&t->z==z?bridge_find(1,tx,tz,1):bridge_find(1,x,z,0);
     if(!p)return 0;
     if(bridge_is_stereo(p))return 0; /* existing outdoor catalog tap owns music */
     if((p->audio_profile>>24)>=0x16 && (p->audio_profile>>24)<=0x1a)return 0;
@@ -636,7 +670,7 @@ unsigned native_bridge_shutdown(void) {
     }
     BCALL(0x8000443c,void *(*)(void *,int,unsigned))(&BRIDGE->registry,0,sizeof(BRIDGE->registry));
     bridge_audio_release();
-    bridge_transfer_clear();
+    bridge_transfer_clear();LAST_MOVE->item=0;
     BRIDGE->manager_id=BRIDGE->manager=0;
     BRIDGE->installed=0;BRIDGE->stereo_ready=0;
     BRIDGE->actor_text=BRIDGE->manager_text=0;
@@ -660,7 +694,10 @@ unsigned native_bridge_move(unsigned x,unsigned z,unsigned nx,unsigned nz,unsign
     }
     if((p->rotation^rotation)&1) {unsigned w=p->width;p->width=p->depth;p->depth=w;}
     p->x=nx;p->z=nz;p->rotation=rotation;p->requested_until=p->requested_switch=0;p->state_hint=0;
-    if(p->actor)BCALL(0x80081a68,void (*)(unsigned,unsigned))(p->actor,(nz<<7)|nx|(p->layer<<14));
+    if(p->actor&&bridge_live(p->actor_id)==p->actor){
+        BHALF(p->actor,0x7e)=rotation<<14;
+        BCALL(0x80081a68,void (*)(unsigned,unsigned))(p->actor,(nz<<7)|nx|(p->layer<<14));
+    }
     return 1;
 }
 
@@ -768,8 +805,8 @@ unsigned native_bridge_stream(unsigned manager) {
         void *bank=BCALL(0x800c24cc,void *(*)(void))();
         unsigned char *bitm=BCALL(0x800c27e0,void *(*)(void *,unsigned short *))(bank,&plain);
         if(!bitm || !outdoor_display_kind(bitm[0x166]))continue;
-        unsigned rotation=0;SideState *states=(SideState *)LIVE_STATES;
-        for(unsigned j=0;j<128;++j)if(states[j].id==item&&states[j].x==x&&states[j].z==z) {rotation=states[j].angle&3;break;}
+        if(moved_entry(item,x,z))continue;
+        unsigned rotation=native_bridge_rotation_get(item,x,z)&3;
         unsigned size=bitm[0x179]>>4;
         unsigned width=1+(size==2||(size==1&&!(rotation&1)));
         unsigned depth=1+(size==2||(size==1&&(rotation&1)));
@@ -796,7 +833,7 @@ unsigned native_bridge_stream(unsigned manager) {
         BRIDGE->suppress_create=BRIDGE->streaming=0;return 0;
     }
     BRIDGE->suppress_create=0;
-    for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)p->wanted=p->pinned;
+    for(NativeInstance *p=BRIDGE->registry.instances;p;p=p->next)p->wanted=p->pinned||(p->layer&&native_recently_visible(p,BRIDGE->ticks));
     for(unsigned i=0;i<used;++i) {
         float *position=(float *)(chosen[i]+0x14);
         NativeInstance *p=bridge_find(1,((int)position[0])>>5,((int)position[2])>>5,0);
@@ -837,7 +874,7 @@ unsigned native_bridge_stream(unsigned manager) {
 
 /* Position is already adjusted for native model pivot by the movement adapter. */
 unsigned native_bridge_pose(unsigned x,unsigned z,unsigned position,unsigned yaw) {
-    NativeInstance *p=bridge_find(1,x,z,0);
+    NativeInstance *p=bridge_find(1,x,z,TOP_CURRENT!=0);
     if(!p||!p->actor||p->lifecycle!=NATIVE_ACTIVE)return 0;
     BCALL(0x80004338,void *(*)(void *,const void *,unsigned))((void *)(p->actor+0x64),(void *)position,12);
     BHALF(p->actor,0x7e)=yaw;
@@ -866,7 +903,7 @@ unsigned bridge_calc_model(unsigned actor,unsigned matrix,unsigned c,unsigned d,
 
 /* ready=2 queries ownership without changing resource readiness. */
 unsigned native_bridge_model_ready(unsigned x,unsigned z,unsigned ready) {
-    NativeInstance *p=bridge_find(1,x,z,0);
+    NativeInstance *p=bridge_find(1,x,z,TOP_CURRENT!=0);
     if(!p)return 0;
     if(ready!=2)p->model_ready=ready!=0;
     return p->actor && p->lifecycle==NATIVE_ACTIVE && bridge_live(p->actor_id)==p->actor && (BWORD(p->actor,0x3b4)&8);
@@ -927,8 +964,7 @@ unsigned native_bridge_entry_priority(unsigned entry){
         if(!w||!h){
             unsigned short plain=BHALF(entry,0x4a)&0xfffc;
             unsigned char *b=BCALL(0x800c27e0,void*(*)(void*,unsigned short*))(BCALL(0x800c24cc,void*(*)(void))(),&plain);
-            unsigned rotation=0;SideState *states=(SideState*)LIVE_STATES;
-            for(unsigned i=0;i<128;++i)if(states[i].id==(plain|3)&&states[i].x==x&&states[i].z==z){rotation=states[i].angle&3;break;}
+            unsigned rotation=native_bridge_rotation_get(plain|3,x,z)&3;
             unsigned size=b?b[0x179]>>4:0;
             w=1+(size==2||(size==1&&!(rotation&1)));h=1+(size==2||(size==1&&(rotation&1)));
         }
@@ -961,3 +997,5 @@ unsigned native_bridge_unload_model(unsigned item,unsigned commit){
 #include "furniture_rotations.c"
 #include "furniture_transfers.c"
 #include "native_audio.c"
+#include "tabletop.c"
+#include "table_session.c"

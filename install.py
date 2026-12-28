@@ -25,16 +25,17 @@ def sha256(path):
 REGIONS = frozenset(('RUUE01_00', 'RUUE01_01', 'RUUP01_00', 'RUUP01_01',
                      'RUUJ01_01', 'RUUJ01_02', 'RUUK01_01'))
 COMBINED_NAME = re.compile(
-    r'ACCF_OutdoorFurniture_v(0\.\d{2})(?:-nightly-([0-9a-f]{8})(-debug)?)?-all-regions\.zip')
+    r'ACCF_OutdoorFurniture_v(\d+\.\d+\.\d+|0\.\d{2})(?:-nightly-([0-9a-f]{8})(-debug)?)?-all-regions\.zip')
 PROJECT_OPTION = re.compile(r'outdoor_furniture_v[0-9]+(?:_RUU[EJPK]01_[0-9]{2})?')
 
 
 def latest_package(debug=False):
     """Select the newest combined ZIP in the selected build channel."""
     folder = ROOT / ('dist-debug' if debug else 'dist')
+    version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     candidates = [p for p in folder.glob('ACCF_OutdoorFurniture_v*-all-regions.zip')
                   if p.is_file() and (match := COMBINED_NAME.fullmatch(p.name))
-                  and bool(match[3]) == debug]
+                  and match[1] == version and bool(match[3]) == debug]
     if not candidates:
         raise ValueError('No all-regions build exists. Run python build.py --all-regions'
                          + (' --debug' if debug else '') + ' first.')
@@ -336,7 +337,11 @@ def main():
                         help='Combined all-regions ZIP or explicit regional build directory')
     parser.add_argument('--debug', action='store_true', help='Select the latest combined debug package from dist-debug/')
     parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--all-regions', action='store_true',
+                        help='Install the combined package (already the default)')
     args = parser.parse_args()
+    if args.all_regions and args.package and args.package.is_dir():
+        parser.error('--all-regions requires a combined ZIP, not a regional directory')
     install((args.package or latest_package(debug=args.debug)).resolve(), args.destination.resolve(), args.dry_run)
 
 

@@ -40,6 +40,13 @@ def overlay_writes(layout, raw, debug=False):
     while True:
         a,w,n=struct.unpack_from('>III',raw,pos);pos+=12
         if a==0:break
+        if a==0xffffffff:
+            if not split_layout or w<extra_floor or w+n>table_addr or n%4 or pos+n>len(raw):
+                raise ValueError('Extra code overlaps hooks or native call table')
+            stage[w-base:w-base+n]=raw[pos:pos+n]
+            extra_floor=w+n
+            pos+=n
+            continue
         hook_name = names[a]
         a = resolved[hook_name]
         if w != layout["words"][hook_name]: raise ValueError(f"Unexpected original instruction for {hook_name}")
@@ -51,6 +58,7 @@ def overlay_writes(layout, raw, debug=False):
             table = b''.join(struct.pack('>I', resolved[key]) for key in sorted(resolved) if key.startswith('call_'))
             if base + len(stage) > table_addr or table_addr + len(table) > sound_heap:
                 raise ValueError('Native call table overlaps gameplay code or sound heap')
+            extra_floor=base+len(stage)
             stage.extend(bytes(table_addr - base - len(stage)))
             stage.extend(table)
             stage.extend(bytes(sidecar-base-len(stage)))

@@ -254,6 +254,14 @@ void tv_tick(Cache **cp,u32 caller){
   if(pp){float dx=fx-pp[0],dz=fz-pp[2];dist=dx*dx+dz*dz;}
   if(best<0||dist<bestdist){best=i;bestdist=dist;}
  }
+ TableLayer*l=table_layer();TableItem*screen=0;
+ if(l)for(int i=0;i<128;i++){
+  TableItem*t=l->slots+i;
+  if(!t->item||t->song!=EMPTY_ITEM||!(t->flags&4))continue;
+  float x=frame_float((t->x+t->dx)*32+16),z=frame_float((t->z+t->dz)*32+16);
+  float dx=pp?x-pp[0]:x,dz=pp?z-pp[2]:z,dist=dx*dx+dz*dz;
+  if(best<0||dist<bestdist){best=ROT_COUNT;screen=t;bestdist=dist;c->tv_pos[0]=x;c->tv_pos[2]=z;}
+ }
  c->tv_active=best>=0;
  if(best<0){
   if(tv_native_remove(c)){
@@ -262,7 +270,8 @@ void tv_tick(Cache **cp,u32 caller){
   }else c->tv_native_mode=TV_NATIVE_DRAIN;
   return;
  }
- c->tv_pos[0]=frame_float(c->tv_coords[best][0]*32+16);c->tv_pos[1]=c->tv_y[best];c->tv_pos[2]=frame_float(c->tv_coords[best][1]*32+16);
+ if(screen)c->tv_pos[1]=FN(native_export(70),float(*)(int,int))(screen->x+screen->dx,screen->z+screen->dz);
+ else {c->tv_pos[0]=frame_float(c->tv_coords[best][0]*32+16);c->tv_pos[1]=c->tv_y[best];c->tv_pos[2]=frame_float(c->tv_coords[best][1]*32+16);}
  u32 heap=WORD(0x8074e440,0);if(!mem(heap))return;
  int native_program=tv_program_native(c);if(native_program<0)return;
  if(tv_native_tick(c,heap,native_program))return;

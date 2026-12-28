@@ -75,7 +75,61 @@ start:
  .long city_prepare_actions-start
  .long city_can_place-start
  .long city_npc_free-start
+ .long table_apply-start
+ .long table_spot_stub-start
+ .long table_read-start
+ .long table_pick-start
+ .long table_draw-start
+ .long table_occupied-start
+ .long table_effect-start
+ .long table_height-start
+ .long table_layer-start
+ .long table_receive-start
+ .long table_turn_event-start
+ .long transfer_drop_sound-start
+ .long transfer_land_sound-start
+ .long transfer_pick_sound-start
+ .long transfer_pick_state-start
+ .long city_drop_scene-start
 .section .text,"ax"
+table_effect:
+ # playPutEffect keeps its dFgMngPlayerState_c in r30. Layer 1 already
+ # has a native spawnDrop branch with the correct layer argument.
+ lbz 0,28(30)
+ cmpwi 0,1
+ beq 1f
+ b city_scene_attr
+1: li 3,0
+ blr
+.globl table_spot_stub
+table_spot_stub:
+ stwu 1,-48(1)
+ mflr 8
+ stw 8,52(1)
+ stw 3,8(1)
+ stw 4,12(1)
+ stw 5,16(1)
+ stw 6,20(1)
+ mr 7,30
+ bl table_spot
+ lwz 8,52(1)
+ mtlr 8
+ cmpwi 3,0
+ bgt spot_found
+ blt spot_rejected
+ lwz 3,8(1)
+ lwz 4,12(1)
+ lwz 5,16(1)
+ lwz 6,20(1)
+ addi 1,1,48
+ addi 8,8,0x6dc
+ mtctr 8
+ bctr
+spot_rejected:
+ li 3,0
+spot_found:
+ addi 1,1,48
+ blr
 .globl bridge_cannon_ground_stub
 bridge_cannon_ground_stub:
  /* executeOn keeps this in r30; r31 holds the projectile node ID. */

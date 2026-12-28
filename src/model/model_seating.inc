@@ -236,12 +236,12 @@ int native_pickup(Cache**cp,void*p){
  if(!c||!base||!town()||base!=c->player_rel||WORD(p,0x2240)!=FN(0x800dcf58,u32(*)(void))())
   return FN(original,int(*)(void*))(p);
  if(c->music_menu_active||c->music_close_guard||c->rest_phase||c->grab_tile)return 0;
- void*field=outdoor_field();int anchor[2];
+ void*field=outdoor_field();int anchor[3];
  if(!pickup_target(c,p,field,anchor))return FN(original,int(*)(void*))(p);
  u32 fg=display_module(111,0xc08c);if(!fg)return FN(original,int(*)(void*))(p);
  u32 pickup=CITY_BANK?FN(native_export(60),u32(*)(void))():fg+0x9d80;
  if(!pickup)return 0;
- int request=FN(pickup,int(*)(int,int,int))((int)WORD(p,0x2240),anchor[0],anchor[1]);
+ int request=anchor[2]?FN(native_export(66),int(*)(u32,u32,int,int))(fg,WORD(p,0x2240),anchor[0],anchor[1]):FN(pickup,int(*)(int,int,int))((int)WORD(p,0x2240),anchor[0],anchor[1]);
  WORD(p,0x2190)=anchor[0];WORD(p,0x2194)=anchor[1];WORD(p,0x229c)=request;
  if(request==-1)return 0;
  FN(base+0x23de4,void(*)(void*,int))(p,0x51);

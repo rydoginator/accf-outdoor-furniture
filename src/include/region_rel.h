@@ -5,6 +5,7 @@
 static int of_rel_layout(unsigned id, unsigned text, unsigned bytes) {
     unsigned offset, a, b, c;
     switch (id) {
+    case 4: offset=0x2ce0; a=0x2c030000u; b=0x4182002cu; c=0x381ffff9u; break;
     case 15: offset=100; a=0x90050000u; b=0x90850004u; c=0x90650008u; break;
     case 16: offset=100; a=0x90050000u; b=0x90850004u; c=0x90650008u; break;
     case 80: offset=104; a=0x9421fff0u; b=0x7c0802a6u; c=0x38602314u; break;

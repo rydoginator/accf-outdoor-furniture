@@ -37,7 +37,63 @@ static float root_progress(float x,float z,float sx,float sz,float ex,float ez,f
  if(t>frame_float(1))t=frame_float(1);
  return t>last?t:last;
 }
-static float grab_visual_progress(Cache*c){return (c->grab_direction&1)?motion_progress(c->grab_elapsed,c->grab_duration):c->grab_root_progress;}
+/* A stale timingB root can report the destination on the first tick or
+ * stay at the origin. Bound its lead and lag, converging at clip end. */
+static float translation_progress(float observed,float last,int elapsed,int duration){
+ float t=motion_progress(elapsed,duration),slack=t*(frame_float(1)-t);
+ float limit=last+frame_float(2)/frame_float(duration);
+ if(observed>limit)observed=limit;
+ if(observed<t-slack)observed=t-slack;
+ if(observed>t+slack)observed=t+slack;
+ return observed>last?observed:last;
+}
+static float grab_visual_progress(Cache*c){return c->grab_root_progress;}
+/* daFTR_c::initRotate / executeRotate. Resolve the original chaseAngle
+ * import and the engine YrotS used by dActor_c::makeMtx. The indoor
+ * unit map must never receive town coordinates. */
+static void begin_turn(Cache*c){
+ u32 mgr=display_module(115,0x5694),actor=display_module(15,0x91cc);
+ unsigned speed=26,wait=6;
+ if(mgr&&WORD(mgr,0x2ec)==0xa0630084u&&WORD(mgr,0x2fc)==0xa0630082u&&
+    WORD(mgr,0x2f0)==0x4e800020u&&WORD(mgr,0x300)==0x4e800020u){
+  unsigned s=FN(mgr+0x2e4,u16(*)(void))(),w=FN(mgr+0x2f4,u16(*)(void))();
+  if(s&&s<=120&&w<=60){speed=s;wait=w;}
+ }
+ u32 chase=actor&&WORD(actor,0x2760)==0x7ca01bd6u&&WORD(actor,0x2788)==0xb01f007eu?
+  rel_native_import(actor,0x2774):0;
+ c->turn_chase=chase&&WORD(chase,0)==0xa8030000u&&WORD(chase,4)==0x7c002000u?chase:0;
+ u32 mul=rel_native_import(OF_NATIVE(0x8000bf3cu),0x60);
+ c->turn_matrix=mul&&WORD(mul,12)==0xa8040000u&&WORD(mul,0x30)==0x4bffff1du?
+  rel_native_import(mul,0x30):0;
+ c->turn_angle=0;c->turn_step=0x4000/speed;c->turn_wait=wait;
+ c->turn_cos=frame_float(1);c->turn_sin=frame_float(0);
+ c->grab_duration=(wait?wait-1:0)+(0x3fff/c->turn_step)+1;
+}
+/* Advance once per player update, independent of draw calls, LOD and
+ * actor residency. A parent and every child consume the same matrix. */
+static void advance_turn(Cache*c){
+ if(c->turn_wait){
+  if(!--c->turn_wait)FN(native_export(73),void(*)(int,int,int,int))(c->grab_x,c->grab_z,c->grab_direction==1,1);
+  return;
+ }
+ int left=c->grab_direction==1,target=left?-0x4000:0x4000;
+ if(c->turn_angle==target)return;
+ FN(native_export(73),void(*)(int,int,int,int))(c->grab_x,c->grab_z,left,0);
+ if(c->turn_chase)FN(c->turn_chase,int(*)(short*,short,short))(&c->turn_angle,target,c->turn_step);
+ else{
+  int v=(left?-c->turn_angle:c->turn_angle)+c->turn_step;
+  if(v>0x4000)v=0x4000;
+  c->turn_angle=left?-v:v;
+ }
+ if(c->turn_matrix){
+  float matrix[12];
+  FN(c->turn_matrix,void(*)(float*,short*))(matrix,&c->turn_angle);
+  c->turn_cos=matrix[0];c->turn_sin=matrix[2];
+ }else{
+  float t=frame_float(left?-c->turn_angle:c->turn_angle)/frame_float(0x4000);
+  quarter_turn(t,c->grab_direction,&c->turn_cos,&c->turn_sin);
+ }
+}
 static int motion_busy(Cache*c){
  return c->motion_sound_initialized && WORD(c->motion_sound,0x2c)!=0;
 }
@@ -55,9 +111,9 @@ static void motion_stop(Cache*c){
 static int motion_audio_prepare(Cache*c,u32 id){
  u32 mgr=0x805641e0;
  if(FN(0x801cfca4,int(*)(u32,u32))(mgr,id))return 1;
- if(c->motion_audio_attempt)return 0;
+ if(c&&c->motion_audio_attempt)return 0;
  u32 state=WORD(mgr,0x37c);if(state!=0&&state!=3)return 0;
- c->motion_audio_attempt=1;
+ if(c)c->motion_audio_attempt=1;
  if(!MOTION_HEAP_FLAG){
   FN(0x8026d310,void(*)(void*))(MOTION_HEAP);
   if(!FN(0x8026d3c8,int(*)(void*,u32,u32))(MOTION_HEAP,MOTION_BUFFER,MOTION_BUFFER_SIZE)){
@@ -67,6 +123,36 @@ static int motion_audio_prepare(Cache*c,u32 id){
  }else FN(0x8026d4b4,void(*)(void*))(MOTION_HEAP);
  FN(0x801e2cc8,void(*)(u32,u32,u32,void*))(mgr+0x35c,145,mgr+0x1b8,MOTION_HEAP);
  return FN(0x801cfca4,int(*)(u32,u32))(mgr,id);
+}
+/* SE_kagu_open/close share the rotation sequence and bank (group 145).
+ * This path also works before any native furniture actor has been created. */
+int transfer_audio_ready(u32 id,const float*pos){
+ Cache*c=*(Cache**)0x8081000cu;
+ if(!FN(0x801cfca4,int(*)(u32,u32))(0x805641e0,id)){
+  if(c&&motion_busy(c))return 0;
+  if(!motion_audio_prepare(0,id))return 0;
+ }
+ if(!pos)return 1;
+ /* Use the furniture's dSndObjSimple path, with a separate lifetime from
+  * the movement loop. A ready sequence alone does not imply playback. */
+ if(c){
+  if(!c->transfer_sound_initialized){
+   FN(0x80010f1c,void(*)(void*))(c->transfer_sound);c->transfer_sound_initialized=1;
+  }
+  for(int i=0;i<3;i++)c->transfer_pos[i]=pos[i];
+  FN(0x80010fa4,void(*)(void*,float*))(c->transfer_sound,c->transfer_pos);
+  FN(0x80010ff8,void(*)(void*,u32))(c->transfer_sound,id);
+  u32 h=WORD(c->transfer_sound,0x2c);
+  if(mem(h)&&WORD(h,0x98)==id)return 1;
+ }
+ /* The first placement can precede creation of the model cache. Detach
+  * the temporary handle before its storage goes out of scope. */
+ u32 handle=0;
+ FN(0x801cf820,int(*)(u32,void*,u32))(0x805641e0,&handle,id);
+ if(!handle)return 0;
+ int started=mem(handle)&&WORD(handle,0x98)==id;
+ FN(0x80267afc,void(*)(void*))(&handle);
+ return started;
 }
 static void motion_update(Cache*c,float y){
  if(!c->motion_sound_id)return;
@@ -148,7 +234,7 @@ static int step_finished(int elapsed,int duration,int anim_busy,int sound_busy){
 static int grab_animate(Cache*c,void*p,u32 base,int id,int once){
  if(!once && c->grab_anim==id && WORD(p,0x2220)==(u32)id)return 1;
  if(!FN(0x800b63ec,u32(*)(int))(id))return 0;
- FN(base+0x24668,int(*)(void*,int,int,int,float,float,float,float))(p,id,once,0,frame_float(10),frame_float(0),frame_float(1),frame_float(16));
+ FN(base+0x24668,int(*)(void*,int,int,int,float,float,float,float))(p,id,once,0,frame_float(id==44||id==45?16:10),frame_float(0),frame_float(1),frame_float(16));
  c->grab_anim=id;return WORD(p,0x2220)==(u32)id;
 }
 static void grab_release(Cache*c,void*p,u32 base){
@@ -158,7 +244,7 @@ static void grab_release(Cache*c,void*p,u32 base){
   FN(base+0x24628,int(*)(void*,int,int))(p,0,0);
  }
  if(c->grab_sync){grab_pin(c,p);c->grab_commit=1;}
- motion_stop(c);c->grab_tile=0;if(!c->grab_sync)c->grab_player=0;c->grab_frames=0;c->grab_step=0;c->grab_pause=0;c->grab_anim=-1;c->grab_turn_lock=0;c->grab_neutral=0;c->a_held=0;
+ if(c->motion_sound_id!=0x1838)motion_stop(c);c->grab_tile=0;if(!c->grab_sync)c->grab_player=0;c->grab_frames=0;c->grab_step=0;c->grab_pause=0;c->grab_anim=-1;c->grab_turn_lock=0;c->grab_neutral=0;c->a_held=0;
 }
 /* Moving the real field item uses the native setItem API, never a raw grid
  * write. Keep the old item until the destination is known to have accepted it. */
@@ -188,8 +274,11 @@ static void turn_plan(int x,int z,int w,int h,int px,int pz,int dx,int dz,int d,
 }
 static int can_rotate_grab(Cache*c,void*field,int d,int px,int pz){
  u16 *tile=c->grab_tile;Rotation*r=rotation_for(c,tile,1);if(!r)return 0;
- int next=(r->angle+(d==1?3:1))&3,w,h,ow,oh;
- int sz=footprint(*tile);dimensions(sz,next,&w,&h);dimensions(sz,r->angle&3,&ow,&oh);
+ /* Keep a single starting angle until the whole turn commits. A render
+  * or a streaming pass may refresh the shared rotation cache mid-turn. */
+ if(c->grab_step!=1)c->turn_from=r->angle&3;
+ int next=(c->turn_from+(d==1?3:1))&3,w,h,ow,oh;
+ int sz=footprint(*tile);dimensions(sz,next,&w,&h);dimensions(sz,c->turn_from,&ow,&oh);
  int nx,nz,hx,hz;turn_plan(c->grab_x,c->grab_z,ow,oh,px,pz,c->grab_dx,c->grab_dz,d,&nx,&nz,&hx,&hz);
  if(!footprint_clear(c,field,nx,nz,w,h,tile,px,pz))return 0;
  for(int j=0;j<h;j++)for(int i=0;i<w;i++){
@@ -216,8 +305,9 @@ static int commit_turn(Cache*c,void*field,int d,int px,int pz){
   r->tile=dst;c->grab_tile=dst;c->grab_x=nx;c->grab_z=nz;
   int i=(int)(r-c->rotations);c->tv_coords[i][0]=nx;c->tv_coords[i][1]=nz;
  }
- FN(native_export(21),void(*)(int,int,int,int,int))(x,z,nx,nz,(r->angle+(d==1?3:1))&3);
- r->angle=(r->angle&12)|((r->angle+(d==1?3:1))&3);
+ int next=(c->turn_from+(d==1?3:1))&3;
+ FN(native_export(21),void(*)(int,int,int,int,int))(x,z,nx,nz,next);
+ r->angle=(r->angle&12)|next;
  FurnitureState *st=state_find(nx,nz,id,1);if(st){st->angle=(st->angle&~3u)|(r->angle&3u);r->angle=st->angle;}
  return 1;
 }

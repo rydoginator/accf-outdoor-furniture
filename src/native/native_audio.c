@@ -142,14 +142,11 @@ static int bridge_audio_prepare(unsigned key) {
  if(!outdoor_audio_ready())return 0;
  return audio_profile(key,1);
 }
-/* Transfer cues pass a raw RSAR sound ID, not a furniture profile key.
- * Use the same native archive/heap preparation and stage guard as furniture
- * audio; callers can defer playback while its required files are pending. */
-static int bridge_transfer_audio_prepare(unsigned id) {
- if(!id)return 1;
+static int bridge_transfer_audio(unsigned id,const float*pos) {
  if(!outdoor_audio_ready())return 0;
- return audio_sound(id,1);
+ return BCALL(0x80810000u+BWORD(0x80810000u,92),int(*)(unsigned,const float*))(id,pos);
 }
+static int bridge_transfer_audio_prepare(unsigned id){return bridge_transfer_audio(id,0);}
 static void bridge_audio_trim(void) {
  /* Retain files requested by live or recently visible emitters, then dispose. */
  if(!BRIDGE->audio_files||BRIDGE->ticks%15)return;

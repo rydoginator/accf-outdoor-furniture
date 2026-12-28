@@ -10,6 +10,10 @@ for name,addr,want in HOOKS:
  assert a == addr,(name,hex(a)) # Original instruction validated by overlay_writes
  block=bytes(raw[i:i+n]);i+=n
  assert len(block)==n and n%8==0 and block[-4:]==b'\0'*4
+while raw[i:i+4]==b'\xff'*4:
+ _,address,size=struct.unpack_from('>III',raw,i)
+ assert size and size%4==0 and i+12+size<=len(raw)
+ i+=12+size
 assert raw[i:i+12]==bytes(12) and i+12==len(raw)
 # Nintendo LZ11. Choose matches with a 4 KiB window and arbitrary length.
 def compress(raw):

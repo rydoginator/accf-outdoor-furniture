@@ -11,6 +11,9 @@ int cleanup_cache(Cache **cache) {
  special_audio_stop(c,FBE_INSTRUMENT);special_audio_stop(c,FBE_MUSIC_BOX);
  music_stop(c);music_extra_release(c);FURNITURE_MENU_HUD=0;c->music_menu_active=0;c->music_close_guard=0;c->rest_phase=0;c->rest_player=0;c->rest_tile=0;c->rest_sound_pending=0;
  if(c->motion_sound_initialized){motion_stop(c);FN(0x80010f4c,void(*)(void*,int))(c->motion_sound,0);c->motion_sound_initialized=0;}
+ if(c->transfer_sound_initialized){
+  FN(0x80010f4c,void(*)(void*,int))(c->transfer_sound,0);c->transfer_sound_initialized=0;
+ }
  c->motion_audio_attempt=0;
  if(!tv_native_remove(c))all=0;
  else if(c->tv_sound[0]||c->tv_audio_buffer)tv_stop(c);

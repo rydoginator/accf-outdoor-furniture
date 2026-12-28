@@ -75,6 +75,8 @@ int city_npc_free(unsigned field,unsigned x,unsigned z){
 }
 void city_register_bg(unsigned field){
     BCALL(CITY_D_FD_BASE_C_REGISTER_BG,void(*)(unsigned))(field);
+    /* Town and city use different cell indices for the same coordinates. */
+    TOP_DIRTY=1;LAST_MOVE->item=0;
     CITY_ACTIVE=0;
     if(!CITY_LIVE || BCALL(0x80162548,unsigned(*)(void))()!=CITY_SCENE)return;
     /* dFdInfo_c::create frees layer zero for blocks with no layout

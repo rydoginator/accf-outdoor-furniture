@@ -2,9 +2,10 @@
 /* RUUE01 Rev 0. The save worker owns the transaction. All NAND data
  * addresses and splice boundaries must be 32-byte aligned. */
 #include "sidecar_layout.h"
+static TableLayer *town_tops(void);
 static unsigned town_rotation(unsigned,unsigned);
 static void bridge_rotation_clear(void);
-static int bridge_rotation_restore(const Bank*);
+static int bridge_rotation_restore(const Bank*,const TableLayer*);
 static void bridge_transfer_clear(void);
 #include "native_behaviors.h"
 
@@ -63,7 +64,7 @@ static int store_book(const char *path, Book *book) {
     if (result != OK) return result;
     if (CALL(0x803a8a2c,int (*)(const char *,void *,unsigned))(staged_path,info,2) != NAND_OK)
         return ERROR;
-    result = CALL(0x800d2f3c,int (*)(void *,const void *,unsigned))(info,book,sizeof(*book));
+    result = CALL(0x800d2f3c,int (*)(void *,const void *,unsigned))(info,book,book->version==2?32+sizeof(book->bank):sizeof(*book));
     int closed = CALL(0x800d2cac,int (*)(void *))(info);
     if (result != OK) return result;
     if (closed != OK) return closed;
@@ -92,10 +93,29 @@ static int read_book(const char *path, Book *book) {
      * and legacy migration must be able to distinguish the two. */
     if (result != OK) return result;
     if (book->magic != FGFD_MAGIC) return ERROR;
-    if (book->version != 2 || book->header_size != 32 || book->active > 1) return ERROR;
+    /* v1 kept the actual placements in rvforest.dat. Its third word is
+     * the state byte count, and only the state array has a checksum. */
+    if (book->version == 1 && path[0]=='f') {
+        Bank *bank=book->bank;
+        if (book->header_size!=32 || book->active!=STATE_BYTES ||
+            NREAD(path,32,bank->states,STATE_BYTES)!=OK ||
+            crc(bank->states,STATE_BYTES)!=book->body_crc) return ERROR;
+        unsigned char *raw=RAW();
+        if (!raw || *(unsigned*)(raw+CHECKSUM)!=crc(raw+CHECKSUM+4,EXTRA-CHECKSUM-4)) return ERROR;
+        bank->land=crc(raw+LAND_ID,21);
+        bank->town_crc=*(unsigned*)(raw+CHECKSUM);
+        const unsigned short *items=(const unsigned short*)(raw+ITEMS);
+        for(unsigned i=0;i<CELLS;i++)
+            if(tagged(items[i]) && !(items[CELLS+(i>>4)]&(1u<<(i&15))))
+                bank->items[i]=items[i];
+        book->active=0;
+        return OK;
+    }
+    if ((book->version != 2 && book->version != 3) || book->header_size != 32 || book->active > 1) return ERROR;
     if (book->header_crc != crc(book,28)) return ERROR;
-    result = NREAD(path,32,book->bank,sizeof(book->bank));
-    if (result != OK || crc(book->bank,sizeof(book->bank)) != book->body_crc) return ERROR;
+    unsigned bytes=book->version==2?sizeof(book->bank):sizeof(*book)-32;
+    result = NREAD(path,32,book->bank,bytes);
+    if (result != OK || crc(book->bank,bytes) != book->body_crc) return ERROR;
     return OK;
 }
 
@@ -128,21 +148,26 @@ static void init_book(Book *book) {
 #include "city.c"
 static int prepare_book(const char *path, Book *book) {
     int result = read_book(path,book);
-    if (result != MISSING) return result;
+    if (result==OK && book->version==3) return OK;
+    if (result!=OK && result!=MISSING) return result;
 
     unsigned old[5];
     legacy_name(old);
     const char *legacy = (const char *)old;
-    result = probe_legacy(legacy);
-    int migrate = result == OK;
-    if (migrate) {
-        result = read_book(legacy,book);
-        if (result != OK) return result == MISSING ? ERROR : result;
-    } else if (result == MISSING) {
-        init_book(book);
-    } else {
-        return result;
+    int migrate=0;
+    if (result==MISSING) {
+        result=probe_legacy(legacy);
+        if (result==OK) {
+            result=read_book(legacy,book);
+            if (result!=OK) return ERROR;
+            migrate=1;
+        } else if (result==MISSING) init_book(book);
+        else return result;
     }
+    /* read_book zeroes the entire allocation before reading a shorter
+     * format. Preserve both v2 banks byte for byte and append empty tops. */
+    book->version=3;
+    book->body_crc=crc(book->bank,sizeof(*book)-32);
 
     /* Keep the source intact until the new file is committed and readable.
      * Both banks, land identity, rotations and state records are preserved. */
@@ -152,7 +177,7 @@ static int prepare_book(const char *path, Book *book) {
     unsigned body_crc = book->body_crc;
     result = read_book(path,book);
     if (result != OK) return result == MISSING ? ERROR : result;
-    if (book->header_crc != header_crc || book->body_crc != body_crc) return ERROR;
+    if (book->version!=3 || book->header_crc != header_crc || book->body_crc != body_crc) return ERROR;
 
     if (migrate) {
         /* A failed cleanup must not invalidate an already committed copy.
@@ -233,7 +258,7 @@ int write_furniture_town(const char *path, unsigned offset, unsigned char *raw, 
     unsigned land = crc(raw+LAND_ID,21);
     int result = prepare_book((char *)file,book);
     if (result == OK) {
-        unsigned previous = book->version == 2 && SELECTED >= 1 && SELECTED <= 2 ? SELECTED-1 : book->active;
+        unsigned previous = SELECTED >= 1 && SELECTED <= 2 ? SELECTED-1 : book->active;
         Bank *prior = &book->bank[previous];
         Bank *next = &book->bank[previous^1];
         ZERO(next,sizeof(*next));
@@ -244,10 +269,13 @@ int write_furniture_town(const char *path, unsigned offset, unsigned char *raw, 
         next->town_crc = crc(middle+4,EXTRA-CHECKSUM-4);
         *(unsigned *)middle = next->town_crc;
         book->magic = FGFD_MAGIC;
-        book->version = 2;
+        TableLayer *tops=&book->tops[previous^1];
+        if(town_tops())COPY(tops,town_tops(),sizeof(*tops));
+        else ZERO(tops,sizeof(*tops));
+        book->version = 3;
         book->header_size = 32;
         book->active = previous;
-        book->body_crc = crc(book->bank,sizeof(book->bank));
+        book->body_crc = crc(book->bank,sizeof(*book)-32);
         result = store_book((char *)file,book);
         /* Reuse the scratch book, leaving the filtered image untouched. */
         unsigned town_crc=next->town_crc;
@@ -296,7 +324,7 @@ int load_furniture_data(void) {
         ZERO(LIVE_STATES,STATE_BYTES);
         if (bank->land == land && book->magic == FGFD_MAGIC) {
             bridge_rotation_clear();
-            if(!bridge_rotation_restore(bank))result=ERROR;
+            if(!bridge_rotation_restore(bank,&book->tops[index]))result=ERROR;
             else {COPY(LIVE_STATES,bank->states,STATE_BYTES);
                 if (restore_items((unsigned short *)(raw+ITEMS),bank,CONFLICTS))
                     *(unsigned *)(raw+CHECKSUM) = crc(raw+CHECKSUM+4,EXTRA-CHECKSUM-4);

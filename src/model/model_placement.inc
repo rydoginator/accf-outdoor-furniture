@@ -80,6 +80,15 @@ failed:
  * profiles. Request these through the game's asynchronous linker while in town. */
 /* Native actor integration exports live in the separate sidecar code block. */
 static u32 native_export(int index){return 0x80800240u+WORD(0x80800240u,24+index*4);}
+static TableLayer *table_layer(void){return FN(native_export(71),TableLayer*(*)(void))();}
+static TableItem *top_at(int x,int z){
+ TableLayer*l=table_layer();
+ if(l)for(int i=0;i<128;i++){
+  TableItem*t=l->slots+i;
+  if(t->item&&t->x+t->dx==x&&t->z+t->dz==z)return t;
+ }
+ return 0;
+}
 static int native_interactable(int x,int z){return FN(native_export(26),int(*)(int,int))(x,z);}
 static int native_transfer_cell_free(int x,int z){return FN(native_export(46),int(*)(int,int))(x,z);}
 static int native_draw(u16 id,int x,int z,int angle,float *pos,int width,int depth){
@@ -228,7 +237,7 @@ u16 *resolve_furniture(Cache **cp,void *field,int x,int z){
  if(c&&p&&((p==c->grab_tile&&c->grab_step==1&&!(c->grab_direction&1))||(p==rest&&c->rest_phase)))return 0;
  return p;
 }
-int pickup_anchor(Cache **cp,void *field,int x,int z,int *out){if(!town())return 0; Cache*c=*cp;if(c&&(c->music_menu_active||c->music_close_guard||c->rest_phase))return -1;if(!native_interactable(x,z))return -1;return resolve_anchor(c,field,x,z,out)!=0;}
+int pickup_anchor(Cache **cp,void *field,int x,int z,int *out){if(!town())return 0; Cache*c=*cp;if(c&&(c->music_menu_active||c->music_close_guard||c->rest_phase))return -1;if(!native_interactable(x,z))return -1;if(!resolve_anchor(c,field,x,z,out))return 0;return FN(native_export(68),int(*)(int,int))(out[0],out[1])?-1:1;}
 /* Shared check for new placement and rotation. Never cover another item,
  * another piece of furniture, an unavailable tile, or the player's tile. */
 static int footprint_clear(Cache *cache,void *field,int x,int z,int w,int h,u16 *self,int px,int pz){

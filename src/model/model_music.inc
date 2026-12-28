@@ -63,9 +63,12 @@ static void music_stop(Cache*c){
 int music_select(Cache**cp,const u16*item){
  Cache*c=*cp;if(!c||!town()||c->music_menu_active!=1)return 0;
  void*field=outdoor_field();
- u16*t=tile_at(field,c->music_menu_x,c->music_menu_z);
+ TableItem*top=top_at(c->music_menu_x,c->music_menu_z);
+ u16*t=top?&top->item:tile_at(field,c->music_menu_x,c->music_menu_z);
  if(t!=c->music_menu_tile||!t||*t!=c->music_menu_item)return 0;
- FurnitureState *r=state_find(c->music_menu_x,c->music_menu_z,*t,1);if(!r)return 1;
+ FurnitureState local;
+ FurnitureState *r=top?&local:state_find(c->music_menu_x,c->music_menu_z,*t,1);if(!r)return 1;
+ if(top){r->x=c->music_menu_x;r->z=c->music_menu_z;if(!item){top->song=EMPTY_ITEM;top->flags&=1;}}
  if(!item){r->index=0;return 1;}
  if(!mem((u32)item))return 1;
  u16 song=*item;
@@ -73,6 +76,7 @@ int music_select(Cache**cp,const u16*item){
  int index=FN(0x800c303c,int(*)(void*,u16*))(FN(0x800c2b34,void*(*)(void))(),&song);
  unsigned stored=song_state_index(index);if(!stored)return 1;
  r->song=song;r->index=(u16)stored;
+ if(top){top->song=song;top->flags=(top->flags&1)|(stored<<1);}
  for(int j=0;j<STATE_COUNT;j++){
   FurnitureState*other=STATES+j;if(other==r||!other->id||!other->index)continue;
   int dx=(int)other->x-r->x,dz=(int)other->z-r->z;
@@ -88,8 +92,10 @@ int music_select(Cache**cp,const u16*item){
 int music_current(Cache**cp,u16*out){
  Cache*c=*cp;if(!c||!town()||c->music_menu_active!=1||!out)return 0;
  void*field=outdoor_field();
- u16*t=tile_at(field,c->music_menu_x,c->music_menu_z);
+ TableItem*top=top_at(c->music_menu_x,c->music_menu_z);
+ u16*t=top?&top->item:tile_at(field,c->music_menu_x,c->music_menu_z);
  if(!t||t!=c->music_menu_tile||*t!=c->music_menu_item)return 0;
+ if(top){*out=top->song;return 1;}
  FurnitureState*r=state_find(c->music_menu_x,c->music_menu_z,*t,0);
  *out=(r&&r->index)?r->song:0xfff1;return 1;
 }
@@ -164,6 +170,16 @@ static float song_gain(FurnitureState*r,float*pp,float*dx){
  *dx=frame_float(r->x*32+w*16)-pp[0];float dz=frame_float(r->z*32+h*16)-pp[2];
  return music_weight((*dx)*(*dx)+dz*dz);
 }
+/* Voice slots 128..255 identify tabletop records independently of actors.
+ * The upper flag bits store the catalog row only for an assigned song. */
+static FurnitureState*song_source(TableLayer*l,int i,FurnitureState*tmp){
+ if(i<STATE_COUNT)return STATES+i;
+ if(!l||i>=STATE_COUNT+128)return 0;
+ TableItem*t=l->slots+i-STATE_COUNT;
+ if(!t->item||t->song==EMPTY_ITEM||!(t->flags>>1)||(t->flags>>1)>75)return 0;
+ tmp->id=t->item;tmp->x=t->x+t->dx;tmp->z=t->z+t->dz;tmp->angle=0;
+ tmp->song=t->song;tmp->index=t->flags>>1;return tmp;
+}
 static void music_tick(Cache*c,void*field,float*pp){
  if(c->music_menu_active==5){
   u32 tag=WORD(0x8074e978u,0); /* dAcUitag::l_this */
@@ -188,23 +204,25 @@ static void music_tick(Cache*c,void*field,float*pp){
   * Different selections remain independent and wait until current song is
   * out of range, stopped, removed or explicitly changed. */
  MusicVoice *active=c->voices;int best=-1,same=-1;float bestgain=zero,samegain=zero;
- for(int j=0;j<STATE_COUNT;j++){
-  FurnitureState*r=STATES+j;if(!song_valid(field,r))continue;
+ TableLayer*l=table_layer();FurnitureState tmp;
+ for(int j=0;j<STATE_COUNT+(l?128:0);j++){
+  FurnitureState*r=song_source(l,j,&tmp);if(!r||(j<STATE_COUNT&&!song_valid(field,r)))continue;
   float dx,g=song_gain(r,pp,&dx);
   if(g>bestgain){bestgain=g;best=j;}
   if(active->id==song_sound_id(r->index)&&g>samegain){samegain=g;same=j;}
  }
  if(active->slot>=0){
-  FurnitureState*r=STATES+active->slot;
+  FurnitureState*r=song_source(l,active->slot,&tmp);
   /* Selection changes are handled in music_select, not inferred from slot reuse. */
   if(same>=0){if(active->slot!=same)AUDIO_DIAG[29]++;active->slot=same;}
   else if(best>=0)voice_stop(active);
-  else if(!active->handle||active->mix<one/frame_float(100)||!song_valid(field,r))voice_stop(active);
+  else if(!r||!active->handle||active->mix<one/frame_float(100)||(active->slot<STATE_COUNT&&!song_valid(field,r))||active->id!=song_sound_id(r->index))voice_stop(active);
  }
- if(active->slot<0&&best>=0){active->slot=best;active->id=song_sound_id(STATES[best].index);}
+ if(active->slot<0&&best>=0){active->slot=best;active->id=song_sound_id(song_source(l,best,&tmp)->index);}
  for(int i=0;i<MUSIC_VOICES;i++){
   MusicVoice*v=c->voices+i;if(v->slot<0)continue;
-  float dx,target=song_gain(STATES+v->slot,pp,&dx);
+  FurnitureState*source=song_source(l,v->slot,&tmp);if(!source){voice_stop(v);continue;}
+  float dx,target=song_gain(source,pp,&dx);
   if(v->retry>0)--v->retry;
   if(!mem(v->handle)&&target>zero&&!v->retry&&mem(BGM_HANDLE)){
    u32 bg=BGM_HANDLE;v->retry=60;v->handle=0;

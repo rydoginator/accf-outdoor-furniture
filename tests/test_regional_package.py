@@ -15,7 +15,8 @@ from build import HOOKS
 
 
 def verify_modules(directory, layout=None):
-    bridge = (ROOT / "src/native_bridge.c").read_text()
+    source = ROOT / "src/native/native_bridge.c"
+    bridge = (source if source.exists() else ROOT / "src/native_bridge.c").read_text()
     modules = {"actor":"d_a_ftrNP", "manager":"d_ftr_managerNP", "specialized":"d_a_ftr_actNP"}
     for module, filename in modules.items():
         raw = (directory / (filename+".rel")).read_bytes()
@@ -69,6 +70,9 @@ def verify(package, executable, rels):
         image[pos:pos+len(data)] = data
     code = Code(image)
     base = overlay_base(layout)
+    # Match build_overlay's release ceiling and check the actual text extent.
+    extent, = (len(raw) for address,raw,_ in code.sections if address == base)
+    assert base + extent <= 0x80821000 + layout.get("private_shift", 0)
     assert base > layout["stack"] and base >= layout["arena"]
     if revision:
         guards=json.loads((ROOT/'src/entry_checks.json').read_text())
@@ -82,10 +86,34 @@ def verify(package, executable, rels):
         word = code.word(pc)
         assert word & 0xfc000003 == (0x48000001 if name=="arena_call" else 0x48000000)
         target = pc+((word & 0x03fffffc)^0x02000000)-0x02000000
-        assert base <= target < 0x80820000 + layout.get("private_shift", 0)
+        assert base <= target <= base + extent - 4, name
         code.word(target)
     expected = [resolved[k] for k in sorted(resolved) if k.startswith("call_")]
     assert expected==[code.word(0x80770e00+layout.get("private_shift", 0)+4*i) for i in range(len(expected))]
+    # Use native call sites and unrelocated words, independent of load addresses.
+    shift_actor = 0x28 if region.startswith("RUUK") else 0
+    for module, checks in {
+        "d_menu_itemxxNP": {0x2cd8:0x38800005,0x2ce0:0x2c030000,0x2ce4:0x4182002c,0x2ce8:0x381ffff9},
+        "d_menu_item00NP": {0x4020:0x38800005,0x4038:0x38a00002},
+        "d_fgobj_managerNP": {0x17f4:0x7fa3eb78,0x17f8:0x4bfffac1,0x37e0:0x7fc3f378,0x37e4:0x4bffd99d},
+        "d_a_playerNP": {0xc90c:0x9421fff0,0xc934:0x881f03f8,0xca74:0x981f03f8,
+                         0x13a20:0x3880171d,0x13a24:0x4bfef041,0x13a28:0x2c1e0000,
+                         0x270c8:0x38800052,0x270cc:0x4bffcd19,0x270e0:0x3880007e,0x270e4:0x4bffcd01},
+        "d_a_ftrNP": {0x257c:0x818c01fc,0x2674:0x818c0200,0x2760:0x7ca01bd6,0x2788:0xb01f007e,
+                      0x716c+shift_actor:0x38801839,0x7170+shift_actor:0x38630470,
+                      0x7178+shift_actor:0x3880183a,0x717c+shift_actor:0x38630470},
+        "d_ftr_managerNP": {0x2ec:0xa0630084,0x2fc:0xa0630082,0x2f0:0x4e800020,0x300:0x4e800020},
+    }.items():
+        raw=(rels/(module+".rel")).read_bytes()
+        sections=struct.unpack_from(">I",raw,16)[0]
+        text=struct.unpack_from(">I",raw,sections+8)[0]&~3
+        for offset, expected_word in checks.items():
+            assert struct.unpack_from(">I",raw,text+offset)[0]==expected_word,(module,hex(offset))
+    pc=layout["addresses"]["8000bf3c"]+0x60
+    call=code.word(pc)
+    assert call&0xfc000003==0x48000001
+    mul=pc+((call&0x03fffffc)^0x02000000)-0x02000000
+    assert code.word(mul+12)==0xa8040000 and code.word(mul+0x30)==0x4bffff1d
     verify_modules(rels,layout)
     print(f"PASS {region}: reconstructed package, arena and stack bounds, hook instructions, 189 call slots and actor REL signatures")
 

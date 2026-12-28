@@ -18,12 +18,29 @@ typedef struct {
     /* One 16x16 item layer for each of the town's 25 field blocks. */
     unsigned short items[CELLS];
 } Bank;
+/* A parent anchor plus a unit offset survives actor eviction. Keep the
+ * original bank stride, including both v2 CRC recovery candidates. */
+typedef struct {
+    unsigned short item,parent;
+    unsigned char x,z,dx,dz,angle,flags;
+    unsigned short song;
+} TableItem;
+typedef struct { TableItem slots[128]; } TableLayer;
+/* The 800-byte occupancy map ends at c460. The visitor copy is volatile. */
+typedef struct {
+ TableLayer layer;
+ unsigned char rotation[128];
+ unsigned sequence[16],role,serial;
+} TableSession;
+_Static_assert(sizeof(TableSession)<=0xb80,"visitor state overlaps trampolines");
+
 typedef struct {
     /* Two banks let the save worker write a complete snapshot before selection. */
     unsigned magic;
     unsigned short version,header_size;
     unsigned active,body_crc,reserved[3],header_crc;
     Bank bank[2];
+    TableLayer tops[2];
 } Book;
 static unsigned short bank_native_item(const Bank*bank,unsigned i){
  /* Older banks kept quarter-turns in SideState; normalize them on restore. */

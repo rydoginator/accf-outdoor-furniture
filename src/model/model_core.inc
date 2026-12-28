@@ -2,6 +2,7 @@
 #include "regional_calls.h"
 #include "native_behaviors.h"
 #include "memory_policy.h"
+#include "sidecar_layout.h"
 /* RUUE01: freestanding PPC code; only native game calls, no external runtime. */
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -51,11 +52,16 @@ typedef struct { FurnitureSlot *furniture; u32 furniture_count,furniture_peak; R
  int grab_x,grab_z,grab_frames,grab_step,grab_moved,grab_anim,grab_direction;
  int grab_dx,grab_dz; u32 player_rel;
  int grab_elapsed,grab_duration,grab_turn_lock,grab_neutral;
+ short turn_angle,turn_step;
+ int turn_wait,turn_from;
+ u32 turn_chase,turn_matrix;
+ float turn_cos,turn_sin;
  float grab_start_x,grab_start_z,grab_end_x,grab_end_z;
  int grab_target_x,grab_target_z; int turn_pivot_x,turn_pivot_z,turn_anchor_x,turn_anchor_z; u32 motion_sound_id;
  int grab_pause,grab_pending_dir,grab_sync; float grab_hold_x,grab_hold_z,grab_align_x,grab_align_z;
  u32 motion_audio_heap[11],motion_audio_buffer; int motion_audio_attempt,motion_sound_started;
  u32 motion_sound[12]; int motion_sound_initialized;
+ u32 transfer_sound[12]; int transfer_sound_initialized;float transfer_pos[3];
  int grab_commit,grab_blocked;
  int rest_contact_frames,rest_contact_x,rest_contact_z,rest_contact_q;
  float grab_root_progress;
@@ -75,6 +81,9 @@ typedef struct { FurnitureSlot *furniture; u32 furniture_count,furniture_peak; R
  u32 fg_manager,fg_ticks,native_ftr_links;
  u32 anim_tick,anim_allocator[4];
  u32 anim_frame[128],anim_seen[128],anim_owner[128];
+ /* Indexed by persistent tabletop slot, independent of the ground state
+  * array and the BRRES controller shared by every copy of a model. */
+ struct {u32 tick;u16 item,frame;} top_anim[128];
  u32 hnw_request;
  HnwVoice hnw[HNW_MAX];
  u32 instrument[15];u16 inst_id,inst_x,inst_z,inst_live;

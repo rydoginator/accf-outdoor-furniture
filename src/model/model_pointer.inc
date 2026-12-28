@@ -194,6 +194,13 @@ static void install_grab_hook(Cache *c){
    WORD(chair,8)=waiter;c->chair_wait_hook=1;
   }
   if(!install_pickup_hooks(base))return;
+  /* initPickUpItem: use the layer accepted by applyFieldTask. */
+  if(WORD(base,0x131e8)==0x38800000&&WORD(base,0x131ec)==0x48014129&&WORD(base,0x27358)==0x7fa6eb78){
+   WORD(base,0x131e8)=0x889f22dc;display_flush(base+0x131e8);
+   if(WORD(base,0x13440)==0x38e00000&&WORD(base,0x13458)==0xa083218c){
+    WORD(base,0x13440)=0x88e322dc;display_flush(base+0x13440);
+   }
+  }
   install_shovel_hooks(base,WORD(st,12));
   if(c->player_rel!=base)c->pointer_hooks=0;
   c->player_rel=base;if(!c->pointer_hooks||WORD(base,0xd04)==0x4802bb0du)c->pointer_hooks=install_pointer_hooks(base);return;
@@ -360,6 +367,10 @@ static void pointer_box_update(Cache*c,void*p,u32 base){
  float pos[3]={frame_float(a[0]*32+w*16),((float*)((u8*)p+0x64))[1],frame_float(a[1]*32+h*16)};
  pos[1]=FN(0x80074974,float(*)(const float*,int))(pos,0);
  float height=FN(manager+0x388,float(*)(void))();
+ if(FN(native_export(68),int(*)(int,int))(a[0],a[1])){
+  float surface=FN(native_export(70),float(*)(int,int))(a[0],a[1]);
+  if(surface>pos[1])height+=surface-pos[1];
+ }
  /* daFTR_c::setDpdBox uses local 32/64-unit dimensions and native rotation.
   * Outdoor camera usability: add 8 world units of pointer-only padding
   * on each horizontal edge. Do not change the hold record or collision. */
@@ -394,7 +405,10 @@ static u16 *pickup_target(Cache*c,void*p,void*field,int*out){
   if(dx*dx+dz*dz>frame_float(48*48))continue;
   if(!FN(manager+0x197c,int(*)(int,int,int,int))(px,pz,x,z))continue;
   if(!FN(native_export(47),int(*)(int,int))(anchor[0],anchor[1]))continue;
-  out[0]=anchor[0];out[1]=anchor[1];return t;
+  if(FN(native_export(68),int(*)(int,int))(anchor[0],anchor[1])){
+   out[0]=x;out[1]=z;out[2]=1;
+  }else{out[0]=anchor[0];out[1]=anchor[1];out[2]=0;}
+  return t;
  }
  return 0;
 }
